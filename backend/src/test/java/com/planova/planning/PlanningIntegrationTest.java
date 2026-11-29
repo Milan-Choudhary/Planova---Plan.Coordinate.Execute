@@ -128,6 +128,59 @@ class PlanningIntegrationTest extends FlowTestSupport {
         post(organizer, "/api/v1/plans/" + plan + "/events",
                 "{\"title\":\"bad\",\"startAt\":\"2030-06-01T12:00:00Z\",\"endAt\":\"2030-06-01T10:00:00Z\"}")
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_TIMES"));
+        post(organizer, "/api/v1/plans/" + plan + "/events",
+                "{\"title\":\"bad link\",\"startAt\":\"2030-06-01T10:00:00Z\","
+                        + "\"endAt\":\"2030-06-01T11:00:00Z\",\"meetingLink\":\"javascript:alert(1)\"}")
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_MEETING_LINK"));
+    }
+
+    @Test
+    @DisplayName("events invite existing plan readers and allow invitees to RSVP")
+    void eventInvitationsAndRsvp() throws Exception {
+        User organizer = user(Role.ORGANIZER);
+        User invitee = user(Role.TEAM_MEMBER);
+        User outsider = user(Role.TEAM_MEMBER);
+        UUID plan = plan(organizer, team(invitee));
+        String path = "/api/v1/plans/" + plan + "/events";
+        post(organizer, path, """
+                {"title":"Private invite","startAt":"2030-06-01T10:00:00Z",
+                 "endAt":"2030-06-01T11:00:00Z","attendeeIds":["%s"]}
+                """.formatted(outsider.getId()))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVITEE_NOT_AVAILABLE"));
+        String eventId = id(post(organizer, path, """
+                {"title":"Planning meeting","startAt":"2030-06-01T10:00:00Z",
+                 "endAt":"2030-06-01T11:00:00Z","location":"Room 2",
+                 "meetingLink":"https://meet.example.test/plan",
+                 "attendeeIds":["%s"]}
+                """.formatted(invitee.getId()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.meetingLink").value("https://meet.example.test/plan"))
+                .andExpect(jsonPath("$.attendees[0].rsvpStatus").value("PENDING")));
+
+        mvc.perform(put(path + "/" + eventId).header("Authorization", bearer(organizer))
+                        .contentType("application/json")
+                        .content("""
+                                {"title":"Updated meeting","startAt":"2030-06-01T10:00:00Z",
+                                 "endAt":"2030-06-01T11:00:00Z"}
+                                """))
+                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.meetingLink").value("https://meet.example.test/plan"))
+                .andExpect(jsonPath("$.attendees[0].userId").value(invitee.getId().toString()));
+
+        post(invitee, path + "/" + eventId + "/rsvp", "{\"status\":\"ACCEPTED\"}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.attendees[0].rsvpStatus").value("ACCEPTED"));
+        post(outsider, path + "/" + eventId + "/rsvp", "{\"status\":\"ACCEPTED\"}")
+                .andExpect(status().isNotFound());
+
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM notification
+                WHERE recipient_id = ? AND event_id = ? AND type = 'EVENT_INVITATION'
+                """, Integer.class, invitee.getId(), UUID.fromString(eventId))).isEqualTo(1);
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM notification
+                WHERE recipient_id = ? AND event_id = ? AND type = 'EVENT_RSVP'
+                """, Integer.class, organizer.getId(), UUID.fromString(eventId))).isEqualTo(1);
     }
 
     @Test

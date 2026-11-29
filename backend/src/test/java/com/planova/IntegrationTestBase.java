@@ -11,7 +11,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
  *
  * <ul>
  *   <li>Requires Docker running (Testcontainers pulls postgres:16-alpine and starts it).</li>
- *   <li>Flyway runs V1..V4 on that fresh database, so every test run also proves the migrations apply.</li>
+ *   <li>Flyway runs all migrations on that fresh database, so every test run also proves they apply.</li>
  *   <li>The container is started ONCE per JVM (static initializer) and shared by all test classes -
  *       much faster than one container per class. Tests isolate themselves with @Transactional rollback.</li>
  *   <li>{@code @DynamicPropertySource} injects the container's random port/credentials, replacing

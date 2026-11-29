@@ -56,7 +56,7 @@ Needs only the PostgreSQL 16 server binaries (`/usr/lib/postgresql/16/bin`):
 ```bash
 scripts/verify-migrations.sh
 ```
-Creates a throw-away cluster, applies V1–V5, runs 28 constraint assertions, deletes it.
+Creates a throw-away cluster, applies V1–V6, runs 36 constraint assertions, deletes it.
 `scripts/verify-incident-sql.sh` does the same for the incident SQL (76 checks incl. concurrent races; needs `python3` + `psycopg`).
 
 ## Status

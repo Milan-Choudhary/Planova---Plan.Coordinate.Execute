@@ -68,6 +68,34 @@ SELECT pg_temp.expect_ok('task pointing at event of its own plan',
 SELECT pg_temp.expect_fail('invalid task status',
  $$INSERT INTO task (plan_id,title,status,created_by) VALUES
    ('00000000-0000-0000-0000-0000000000b1','Bad','FINISHED','00000000-0000-0000-0000-000000000001')$$);
+SELECT pg_temp.expect_ok('pending event invitation',
+ $$INSERT INTO plan_event_attendee (event_id,plan_id,user_id) VALUES
+   ('00000000-0000-0000-0000-0000000000c1','00000000-0000-0000-0000-0000000000b1',
+    '00000000-0000-0000-0000-000000000002')$$);
+SELECT pg_temp.expect_fail('duplicate attendee for one event',
+ $$INSERT INTO plan_event_attendee (event_id,plan_id,user_id) VALUES
+   ('00000000-0000-0000-0000-0000000000c1','00000000-0000-0000-0000-0000000000b1',
+    '00000000-0000-0000-0000-000000000002')$$);
+SELECT pg_temp.expect_fail('event attendee plan must match event plan',
+ $$INSERT INTO plan_event_attendee (event_id,plan_id,user_id) VALUES
+   ('00000000-0000-0000-0000-0000000000c1','00000000-0000-0000-0000-0000000000b2',
+    '00000000-0000-0000-0000-000000000001')$$);
+SELECT pg_temp.expect_fail('pending RSVP cannot have response time',
+ $$UPDATE plan_event_attendee SET responded_at=now()
+   WHERE event_id='00000000-0000-0000-0000-0000000000c1'
+     AND user_id='00000000-0000-0000-0000-000000000002'$$);
+SELECT pg_temp.expect_fail('accepted RSVP requires response time',
+ $$UPDATE plan_event_attendee SET rsvp_status='ACCEPTED'
+   WHERE event_id='00000000-0000-0000-0000-0000000000c1'
+     AND user_id='00000000-0000-0000-0000-000000000002'$$);
+SELECT pg_temp.expect_ok('accepted RSVP with response time',
+ $$UPDATE plan_event_attendee SET rsvp_status='ACCEPTED', responded_at=now()
+   WHERE event_id='00000000-0000-0000-0000-0000000000c1'
+     AND user_id='00000000-0000-0000-0000-000000000002'$$);
+SELECT pg_temp.expect_fail('invalid event RSVP status',
+ $$UPDATE plan_event_attendee SET rsvp_status='MAYBE'
+   WHERE event_id='00000000-0000-0000-0000-0000000000c1'
+     AND user_id='00000000-0000-0000-0000-000000000002'$$);
 
 -- ---------- incidents ----------
 SELECT pg_temp.expect_fail('ACKNOWLEDGED incident without assignee',
