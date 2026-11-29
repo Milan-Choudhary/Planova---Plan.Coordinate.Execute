@@ -6,12 +6,12 @@ export function Layout() {
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <NavLink to="/" className="brand">
+        <NavLink to="/dashboard" className="brand">
           <span className="brand-mark" aria-hidden="true"><i /><i /><i /></span>
           Planova AI
         </NavLink>
         <nav aria-label="Main">
-          <NavLink to="/" end>
+          <NavLink to="/dashboard" end>
             Dashboard
           </NavLink>
           <NavLink to="/plans">Plans</NavLink>

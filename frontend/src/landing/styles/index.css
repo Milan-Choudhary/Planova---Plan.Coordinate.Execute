@@ -1,0 +1,21 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  .landing-page {
+    background-color: #F8F9FC;
+    color: #151B2B;
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    overflow-x: hidden;
+  }
+
+  .landing-page :is(h1, h2, h3, h4, .font-display) {
+    font-family: 'Manrope', 'Inter', system-ui, sans-serif;
+  }
+}
+
+.grid-bg {
+  background-image: radial-gradient(rgba(102, 88, 232, 0.09) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
