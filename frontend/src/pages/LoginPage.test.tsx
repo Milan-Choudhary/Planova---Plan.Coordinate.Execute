@@ -12,7 +12,7 @@ function renderLogin() {
   return renderWithProviders(
     <Routes>
       <Route path="/login" element={<LoginPage />} />
-      <Route path="/" element={<div>HOME PAGE</div>} />
+      <Route path="/dashboard" element={<div>HOME PAGE</div>} />
     </Routes>,
     '/login',
   );
