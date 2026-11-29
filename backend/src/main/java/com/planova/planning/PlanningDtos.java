@@ -6,6 +6,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 
 /** HTTP shapes of teams, plans, events and tasks (contract mirrored in docs/API_CONTRACTS.md). */
@@ -72,11 +73,23 @@ public final class PlanningDtos {
     // ---------------------------------------------------------------- events
     public record EventRequest(@NotBlank @Size(max = 200) String title, @Size(max = 5000) String description,
                                @NotNull Instant startAt, @NotNull Instant endAt, @Size(max = 200) String location,
-                               @Size(max = 60) String category) {
+                               @Size(max = 60) String category, @Size(max = 2048) String meetingLink,
+                               Boolean clearMeetingLink, @Size(max = 100) List<@NotNull UUID> attendeeIds) {
     }
 
     public record EventResponse(UUID id, UUID planId, String title, String description, Instant startAt,
-                                Instant endAt, String location, String category, long version) {
+                                Instant endAt, String location, String category, String meetingLink, long version,
+                                List<EventAttendeeResponse> attendees) {
+    }
+
+    public record EventAttendeeResponse(UUID userId, String name, String email, String rsvpStatus,
+                                       Instant respondedAt) {
+    }
+
+    public record EventInviteeResponse(UUID userId, String name, String email, String userRole) {
+    }
+
+    public record EventRsvpRequest(@NotBlank String status) {
     }
 
     // ---------------------------------------------------------------- tasks

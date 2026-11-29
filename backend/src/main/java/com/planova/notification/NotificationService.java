@@ -45,6 +45,18 @@ public class NotificationService {
                            String dedupeKey) {
         int inserted = jdbc.update(IncidentSql.INSERT_NOTIFICATION, UUID.randomUUID(), recipientId, incidentId,
                 type, title, body, dedupeKey, Db.ts(clock.instant()));
+        return afterInsert(inserted, dedupeKey);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean enqueueForEvent(UUID recipientId, UUID eventId, UUID planId, String type, String title,
+                                   String body, String dedupeKey) {
+        int inserted = jdbc.update(IncidentSql.INSERT_EVENT_NOTIFICATION, UUID.randomUUID(), recipientId, eventId,
+                planId, type, title, body, dedupeKey, Db.ts(clock.instant()));
+        return afterInsert(inserted, dedupeKey);
+    }
+
+    private boolean afterInsert(int inserted, String dedupeKey) {
         if (inserted == 0) {
             log.debug("Duplicate notification suppressed: {}", dedupeKey);
             return false;

@@ -24,8 +24,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/notifications")
 public class NotificationController {
 
-    public record NotificationResponse(UUID id, UUID incidentId, String type, String title, String body,
-                                       String status, Instant createdAt, Instant readAt) {
+    public record NotificationResponse(UUID id, UUID incidentId, UUID eventId, UUID planId, String type,
+                                       String title, String body, String status, Instant createdAt, Instant readAt) {
     }
 
     private final JdbcTemplate jdbc;
@@ -46,10 +46,11 @@ public class NotificationController {
         int s = Db.clampSize(size);
         String filter = unreadOnly ? " AND read_at IS NULL" : "";
         List<NotificationResponse> items = jdbc.query(
-                "SELECT id, incident_id, type, title, body, status, created_at, read_at FROM notification "
+                "SELECT id, incident_id, event_id, plan_id, type, title, body, status, created_at, read_at FROM notification "
                         + "WHERE recipient_id = ?" + filter + " ORDER BY created_at DESC LIMIT ? OFFSET ?",
                 (rs, i) -> new NotificationResponse(rs.getObject("id", UUID.class),
-                        rs.getObject("incident_id", UUID.class), rs.getString("type"), rs.getString("title"),
+                        rs.getObject("incident_id", UUID.class), rs.getObject("event_id", UUID.class),
+                        rs.getObject("plan_id", UUID.class), rs.getString("type"), rs.getString("title"),
                         rs.getString("body"), rs.getString("status"), Db.instant(rs, "created_at"),
                         Db.instant(rs, "read_at")),
                 actor.id(), s, p * s);
