@@ -10,7 +10,7 @@ Source of truth: `PLANOVA_AI_MASTER_BUILD_BRIEF.md` and the project specificatio
 | TEAM_MEMBER | Work on assigned tasks (status only), report incidents, acknowledge/resolve incidents assigned to them |
 | VIEWER | Read-only everywhere, whatever plan membership they hold |
 
-Per-plan role (`plan_member`): OWNER, EDITOR, VIEWER. A team member of the plan's team may **read** the plan (so responders see what they must handle). A plan the caller cannot read answers **404**, not 403.
+Per-plan roles (`plan_member`) are OWNER, EDITOR, and VIEWER. A member of an attached team can read the shared plan and their team's tasks and incidents. An Organizer designated as that team's Lead can manage its work. Changes to the shared schedule and plan details require plan-wide edit access. A plan or work item outside the caller's scope returns **404**.
 
 ## Functional requirements (all implemented, see PROGRESS.md for verification status)
 | ID | Requirement |

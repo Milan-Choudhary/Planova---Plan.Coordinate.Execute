@@ -7,7 +7,7 @@ import { fmt, LoadState, SeverityBadge, StatusBadge } from '../components/LoadSt
 
 const LABEL: Record<IncidentAction, string> = {
   ACKNOWLEDGE: 'Acknowledge', REJECT: 'Reject (pass on)', START: 'Start work', RESOLVE: 'Resolve',
-  ASSIGN: 'Assign', CLOSE: 'Close', REOPEN: 'Reopen',
+  ASSIGN: 'Assign', CLOSE: 'Close', REOPEN: 'Reopen', ESCALATE: 'Escalate',
 };
 
 export function IncidentDetailPage() {
@@ -21,7 +21,8 @@ export function IncidentDetailPage() {
 
   const planId = incident.data?.planId;
   const needsMembers = incident.data?.allowedActions.includes('ASSIGN') ?? false;
-  const members = useLoad<PlanMember[]>(needsMembers && planId ? `/api/v1/plans/${planId}/workers` : null);
+  const teamQuery = incident.data?.teamId ? `?teamId=${incident.data.teamId}` : '';
+  const members = useLoad<PlanMember[]>(needsMembers && planId ? `/api/v1/plans/${planId}/workers${teamQuery}` : null);
 
   async function act(action: IncidentAction, i: Incident) {
     setError(null);
@@ -110,7 +111,12 @@ export function IncidentDetailPage() {
                         {h.audit.map((entry) => (
                           <li key={entry.id}>
                             <time dateTime={entry.createdAt}>{fmt(entry.createdAt)}</time>
-                            <div><strong>{auditLabel(entry.action)}</strong><span>{entry.actorName ?? 'System'}</span></div>
+                            <div>
+                              <strong>{auditLabel(entry.action)}</strong><span>{entry.actorName ?? 'System'}</span>
+                              {entry.action === 'INCIDENT_ESCALATION_REQUESTED' && entry.after?.note && (
+                                <span>{entry.after.note}</span>
+                              )}
+                            </div>
                           </li>
                         ))}
                       </ol>
@@ -146,7 +152,8 @@ export function IncidentDetailPage() {
                 {i.allowedActions.length > 0 && (
                   <section className="card incident-actions">
                     <h2>Incident actions</h2>
-                    <label htmlFor="inc-note">{i.allowedActions.includes('CLOSE') ? 'Close note (optional)' : 'Note (optional)'}</label>
+                    <label htmlFor="inc-note">{i.allowedActions.includes('ESCALATE') ? 'Note (required to escalate)'
+                      : i.allowedActions.includes('CLOSE') ? 'Close note (optional)' : 'Note (optional)'}</label>
                     <textarea id="inc-note" value={note} onChange={(e) => setNote(e.target.value)} />
                     {i.allowedActions.includes('ASSIGN') && (
                       <>
@@ -159,7 +166,7 @@ export function IncidentDetailPage() {
                     )}
                     <div className="row incident-action-buttons">
                       {i.allowedActions.map((a) => (
-                        <button key={a} type="button" className={'btn' + (a === 'REJECT' ? ' btn-danger' : '')} disabled={busy} onClick={() => void act(a, i)}>
+                        <button key={a} type="button" className={'btn' + (a === 'REJECT' ? ' btn-danger' : '')} disabled={busy || (a === 'ESCALATE' && !note.trim())} onClick={() => void act(a, i)}>
                           {LABEL[a]}
                         </button>
                       ))}

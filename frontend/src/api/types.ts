@@ -44,7 +44,7 @@ export interface UpdateUserRequest {
 // ---------------------------------------------------------------- planning / incidents (Phases 3-5)
 export type Severity = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
 export type IncidentStatus = 'OPEN' | 'ASSIGNED' | 'ACKNOWLEDGED' | 'IN_PROGRESS' | 'RESOLVED' | 'CLOSED';
-export type IncidentAction = 'ACKNOWLEDGE' | 'REJECT' | 'START' | 'RESOLVE' | 'ASSIGN' | 'CLOSE' | 'REOPEN';
+export type IncidentAction = 'ACKNOWLEDGE' | 'REJECT' | 'ESCALATE' | 'START' | 'RESOLVE' | 'ASSIGN' | 'CLOSE' | 'REOPEN';
 export type TaskStatus = 'TODO' | 'IN_PROGRESS' | 'DONE' | 'CANCELLED';
 export type PlanStatus = 'DRAFT' | 'ACTIVE' | 'ARCHIVED';
 
@@ -54,6 +54,12 @@ export interface Team {
   description?: string;
   memberCount: number;
   canManage: boolean;
+}
+
+export interface PlanTeam {
+  id: string;
+  name: string;
+  canManageWork: boolean;
 }
 
 export interface TeamMember {
@@ -116,6 +122,7 @@ export interface PlanEvent {
 }
 
 export interface Task {
+  teamId?: string;
   id: string;
   planId: string;
   planTitle: string;
@@ -132,6 +139,7 @@ export interface Task {
 }
 
 export interface Incident {
+  teamId?: string;
   id: string;
   planId: string;
   planTitle: string;
@@ -168,6 +176,7 @@ export interface AssignmentEntry {
 }
 
 export interface AuditEntry {
+  after?: { note?: string };
   id: number;
   actorId?: string;
   actorName?: string;

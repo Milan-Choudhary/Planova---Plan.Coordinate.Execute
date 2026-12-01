@@ -20,6 +20,7 @@ export function Layout() {
           <NavLink to="/teams">Teams</NavLink>
           {user?.role === 'ADMIN' && <NavLink to="/admin/users">Users</NavLink>}
           {user?.role === 'ADMIN' && <NavLink to="/admin/audit">Audit</NavLink>}
+          {user?.role === 'ADMIN' && <NavLink to="/admin/workflow">Workflow</NavLink>}
         </nav>
       </aside>
       <div className="workspace">

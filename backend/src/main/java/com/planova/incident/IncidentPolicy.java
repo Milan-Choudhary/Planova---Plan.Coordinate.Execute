@@ -14,6 +14,7 @@ public final class IncidentPolicy {
 
     public static final String ACKNOWLEDGE = "ACKNOWLEDGE";
     public static final String REJECT = "REJECT";
+    public static final String ESCALATE = "ESCALATE";
     public static final String START = "START";
     public static final String RESOLVE = "RESOLVE";
     public static final String ASSIGN = "ASSIGN";
@@ -37,6 +38,9 @@ public final class IncidentPolicy {
         }
         if (isAssignee && status == IncidentStatus.ACKNOWLEDGED) {
             actions.add(START);
+        }
+        if (isAssignee && (status == IncidentStatus.ACKNOWLEDGED || status == IncidentStatus.IN_PROGRESS)) {
+            actions.add(ESCALATE);
         }
         if ((status == IncidentStatus.ACKNOWLEDGED || status == IncidentStatus.IN_PROGRESS)
                 && (isAssignee || canManage)) {

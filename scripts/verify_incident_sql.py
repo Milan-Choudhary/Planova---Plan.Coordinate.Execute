@@ -95,7 +95,8 @@ def report(conn, w, key=None, severity="HIGH", title="Wi-Fi down"):
     """Mirror of IncidentService.report: idempotent insert, then (in Java) audit + after-commit event."""
     cur = conn.cursor()
     iid, t = uuid.uuid4(), now()
-    if run(cur, "INSERT_INCIDENT", (iid, w["plan"], None, title, "desc", severity, w["reporter"], key, t, t)) == 0:
+    team = one(cur, "PLAN_TEAM", (w["plan"],))["team_id"]
+    if run(cur, "INSERT_INCIDENT", (iid, w["plan"], None, title, "desc", severity, w["reporter"], key, t, t, team)) == 0:
         iid = one(cur, "FIND_BY_IDEMPOTENCY", (w["reporter"], key))["id"]
         created = False
     else:
@@ -159,7 +160,7 @@ def auto_assign_in_tx(cur, iid, t):
         return "NOOP"
     definition = one(cur, "SELECT_ACTIVE_DEFINITION")
     run(cur, "UPSERT_EXECUTION", (uuid.uuid4(), iid, definition["id"], t, t))
-    team = one(cur, "PLAN_TEAM", (inc["plan_id"],))["team_id"]
+    team = inc["team_id"]
     if team is not None:
         run(cur, "LOCK_TEAM", (team,))
         cur.execute(SQL["TEAM_CANDIDATES"], (team,))
@@ -211,7 +212,7 @@ def escalate_one(conn, iid, t, force=False):
         if not force and inc["ack_deadline"] > t:
             conn.rollback()
             return "SKIPPED_NOT_DUE"
-        team = one(cur, "PLAN_TEAM", (inc["plan_id"],))["team_id"]
+        team = inc["team_id"]
         cands = []
         if team is not None and inc["current_sequence"] - 1 < MAX_ESCALATION:
             cur.execute(SQL["TEAM_CANDIDATES"], (team,))

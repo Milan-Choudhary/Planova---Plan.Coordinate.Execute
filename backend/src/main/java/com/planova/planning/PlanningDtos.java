@@ -81,7 +81,7 @@ public final class PlanningDtos {
 
     // ---------------------------------------------------------------- tasks
     public record CreateTaskRequest(@NotBlank @Size(max = 200) String title, @Size(max = 5000) String description,
-                                    UUID eventId, UUID assigneeId, String priority, Instant deadline) {
+                                    UUID eventId, UUID assigneeId, String priority, Instant deadline, UUID teamId) {
     }
 
     /** Partial update. A non-editor assignee may send only {@code status}. */
@@ -94,6 +94,6 @@ public final class PlanningDtos {
     public record TaskResponse(UUID id, UUID planId, String planTitle, UUID eventId, String title, String description,
                                UUID assigneeId, String assigneeName, String priority, TaskStatus status,
                                Instant deadline, boolean overdue, UUID createdBy, Instant createdAt, Instant updatedAt,
-                               long version) {
+                               long version, UUID teamId) {
     }
 }

@@ -39,6 +39,7 @@
     <!-- Brings Nimbus JOSE: used for signing AND verifying our own HS256 tokens (no extra JWT library). -->
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-oauth2-resource-server</artifactId></dependency>
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-actuator</artifactId></dependency>
+    <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-mail</artifactId></dependency>
 
     <!-- Flyway 10+ split PostgreSQL support into its own module; both are required. -->
     <dependency><groupId>org.flywaydb</groupId><artifactId>flyway-core</artifactId></dependency>

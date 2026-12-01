@@ -8,5 +8,5 @@ public record IncidentRow(
         UUID id, UUID planId, UUID eventId, String title, String description,
         Severity severity, IncidentStatus status, UUID reporterId, UUID assigneeId,
         Instant ackDeadline, int currentSequence, Instant createdAt, Instant updatedAt,
-        Instant acknowledgedAt, Instant resolvedAt, Instant closedAt, String resolutionNote, long version) {
+        Instant acknowledgedAt, Instant resolvedAt, Instant closedAt, String resolutionNote, long version, UUID teamId) {
 }

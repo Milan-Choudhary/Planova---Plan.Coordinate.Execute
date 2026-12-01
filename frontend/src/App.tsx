@@ -6,6 +6,7 @@ import { LoginPage } from './pages/LoginPage';
 import { SignupPage } from './pages/SignupPage';
 import { UsersAdminPage } from './pages/UsersAdminPage';
 import { AdminAuditPage } from './pages/AdminAuditPage';
+import { WorkflowAdminPage } from './pages/WorkflowAdminPage';
 import { IncidentDetailPage } from './pages/IncidentDetailPage';
 import { IncidentsPage } from './pages/IncidentsPage';
 import { MyTasksPage } from './pages/MyTasksPage';
@@ -34,6 +35,9 @@ export function App() {
         <Route path="/tasks" element={<MyTasksPage />} />
         <Route path="/teams" element={<TeamsPage />} />
         <Route path="/notifications" element={<NotificationsPage />} />
+        <Route path="/admin/workflow" element={
+          <ProtectedRoute roles={['ADMIN']}><WorkflowAdminPage /></ProtectedRoute>
+        } />
         <Route
           path="/admin/audit"
           element={

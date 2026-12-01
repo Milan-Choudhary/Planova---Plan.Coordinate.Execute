@@ -56,7 +56,7 @@ public class WorkflowService {
         Instant now = clock.instant();
         repo.upsertExecution(incidentId, workflowConfig.active().definitionId(), now);
 
-        Optional<UUID> team = repo.planTeam(incident.planId());
+        Optional<UUID> team = Optional.ofNullable(incident.teamId());
         List<ResponderSelector.Candidate> candidates = List.of();
         if (team.isPresent()) {
             repo.lockTeam(team.get());           // concurrent assignments for one team see each other's load

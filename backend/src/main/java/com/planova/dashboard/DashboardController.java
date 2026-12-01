@@ -40,22 +40,26 @@ public class DashboardController {
         OffsetDateTime now = OffsetDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
         OffsetDateTime week = now.plusDays(7);
         String vis = AccessService.VISIBLE_PLAN_PREDICATE;
+        String visibleIncidents = AccessService.visibleWork("i.plan_id", "i.team_id");
+        String visibleTasks = AccessService.visibleWork("t.plan_id", "t.team_id");
         long plans = count("SELECT count(*) FROM plan p WHERE p.status <> 'ARCHIVED' AND " + vis,
                 a.isAdmin(), a.id(), a.id());
         long open = count("SELECT count(*) FROM incident i JOIN plan p ON p.id = i.plan_id WHERE "
-                + "i.status NOT IN ('RESOLVED','CLOSED') AND " + vis, a.isAdmin(), a.id(), a.id());
-        long mine = count("SELECT count(*) FROM incident WHERE assignee_id = ? "
-                + "AND status IN ('ASSIGNED','ACKNOWLEDGED','IN_PROGRESS')", a.id());
+                + "i.status NOT IN ('RESOLVED','CLOSED') AND " + visibleIncidents, a.isAdmin(), a.id(), a.id());
+        long mine = count("SELECT count(*) FROM incident i WHERE assignee_id = ? "
+                + "AND status IN ('ASSIGNED','ACKNOWLEDGED','IN_PROGRESS') AND " + visibleIncidents,
+                a.id(), a.isAdmin(), a.id(), a.id());
         long overdueAck = count("SELECT count(*) FROM incident i JOIN plan p ON p.id = i.plan_id WHERE "
-                + "i.status = 'ASSIGNED' AND i.ack_deadline < ? AND " + vis, now, a.isAdmin(), a.id(), a.id());
-        long tasks = count("SELECT count(*) FROM task WHERE assignee_id = ? AND status IN ('TODO','IN_PROGRESS')",
-                a.id());
-        long overdueTasks = count("SELECT count(*) FROM task WHERE assignee_id = ? "
-                + "AND status IN ('TODO','IN_PROGRESS') AND deadline < ?", a.id(), now);
+                + "i.status = 'ASSIGNED' AND i.ack_deadline < ? AND " + visibleIncidents, now, a.isAdmin(), a.id(), a.id());
+        long tasks = count("SELECT count(*) FROM task t WHERE assignee_id = ? AND status IN ('TODO','IN_PROGRESS') AND "
+                + visibleTasks, a.id(), a.isAdmin(), a.id(), a.id());
+        long overdueTasks = count("SELECT count(*) FROM task t WHERE assignee_id = ? "
+                + "AND status IN ('TODO','IN_PROGRESS') AND deadline < ? AND " + visibleTasks, a.id(), now,
+                a.isAdmin(), a.id(), a.id());
         long events = count("SELECT count(*) FROM plan_event e JOIN plan p ON p.id = e.plan_id WHERE "
                 + "e.start_at >= ? AND e.start_at < ? AND p.status <> 'ARCHIVED' AND " + vis,
                 now, week, a.isAdmin(), a.id(), a.id());
-        long unread = count("SELECT count(*) FROM notification WHERE recipient_id = ? AND read_at IS NULL", a.id());
+        long unread = count("SELECT count(*) FROM notification WHERE channel = 'IN_APP' AND recipient_id = ? AND read_at IS NULL", a.id());
         return new Summary(plans, open, mine, overdueAck, tasks, overdueTasks, events, unread);
     }
 }

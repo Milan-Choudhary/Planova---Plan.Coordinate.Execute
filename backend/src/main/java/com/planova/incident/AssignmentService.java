@@ -48,7 +48,7 @@ public class AssignmentService {
     @Transactional(propagation = Propagation.MANDATORY)
     public int assign(IncidentRow incident, UUID assigneeId, UUID assignedBy, String reason) {
         Instant now = clock.instant();
-        WorkflowConfigProvider.ActiveWorkflow workflow = workflowConfig.active();
+        WorkflowConfigProvider.ActiveWorkflow workflow = workflowConfig.forIncident(incident.id());
         int sequence = incident.currentSequence() + 1;
         Instant deadline = now.plus(workflow.config().ackTimeout(incident.severity()));
 

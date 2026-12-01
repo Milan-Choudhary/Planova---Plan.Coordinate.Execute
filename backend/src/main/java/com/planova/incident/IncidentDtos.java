@@ -20,7 +20,7 @@ public final class IncidentDtos {
             /** Optional: the reporter's own estimate. The server may only RAISE it (SeverityPolicy). */
             Severity severity,
             /** Optional: the event of the same plan this incident relates to. */
-            UUID eventId) {
+            UUID eventId, UUID teamId) {
     }
 
     public record AssignRequest(@NotNull UUID assigneeId, @Size(max = 500) String note) {
@@ -41,7 +41,7 @@ public final class IncidentDtos {
             Instant createdAt, Instant updatedAt, Instant acknowledgedAt, Instant resolvedAt, Instant closedAt,
             String resolutionNote, long version,
             /** Buttons this caller may press right now. Advisory; the server re-checks every action. */
-            List<String> allowedActions) {
+            List<String> allowedActions, UUID teamId) {
     }
 
     public record AssignmentResponse(

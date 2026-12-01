@@ -109,13 +109,16 @@ public class PlanService {
                 SELECT p.id, p.title, p.description, p.owner_id, o.name AS owner_name, p.team_id, t.name AS team_name,
                        p.start_date, p.end_date, p.status, p.visibility, p.created_at, p.updated_at, p.version,
                        (SELECT count(*) FROM plan_event e WHERE e.plan_id = p.id) AS events,
-                       (SELECT count(*) FROM task k WHERE k.plan_id = p.id) AS tasks,
-                       (SELECT count(*) FROM task k WHERE k.plan_id = p.id AND k.status IN ('TODO','IN_PROGRESS')) AS open_tasks,
+                       (SELECT count(*) FROM task k WHERE k.plan_id = p.id AND %s) AS tasks,
+                       (SELECT count(*) FROM task k WHERE k.plan_id = p.id AND k.status IN ('TODO','IN_PROGRESS')
+                            AND %s) AS open_tasks,
                        (SELECT count(*) FROM incident i WHERE i.plan_id = p.id
-                            AND i.status NOT IN ('RESOLVED','CLOSED')) AS open_incidents
+                            AND i.status NOT IN ('RESOLVED','CLOSED') AND %s) AS open_incidents
                 FROM plan p JOIN app_user o ON o.id = p.owner_id LEFT JOIN team t ON t.id = p.team_id
                 WHERE p.id = ?
-                """, (rs, i) -> new PlanResponse(rs.getObject("id", UUID.class), rs.getString("title"),
+                """.formatted(AccessService.visibleWork("k.plan_id", "k.team_id"),
+                AccessService.visibleWork("k.plan_id", "k.team_id"), AccessService.visibleWork("i.plan_id", "i.team_id")),
+                (rs, i) -> new PlanResponse(rs.getObject("id", UUID.class), rs.getString("title"),
                 rs.getString("description"), rs.getObject("owner_id", UUID.class), rs.getString("owner_name"),
                 rs.getObject("team_id", UUID.class), rs.getString("team_name"),
                 rs.getObject("start_date", LocalDate.class), rs.getObject("end_date", LocalDate.class),
@@ -123,7 +126,8 @@ public class PlanService {
                 Db.instant(rs, "updated_at"), rs.getLong("version"), a.planRole(),
                 AccessService.canEdit(a, actor) && !a.archived(), AccessService.isOwner(a, actor),
                 rs.getLong("events"), rs.getLong("tasks"), rs.getLong("open_tasks"), rs.getLong("open_incidents")),
-                planId).stream().findFirst()
+                actor.isAdmin(), actor.id(), actor.id(), actor.isAdmin(), actor.id(), actor.id(),
+                actor.isAdmin(), actor.id(), actor.id(), planId).stream().findFirst()
                 .orElseThrow(() -> ApiException.notFound("PLAN_NOT_FOUND", "Plan not found"));
     }
 
@@ -213,6 +217,34 @@ public class PlanService {
         }
     }
 
+    public record PlanTeam(UUID id, String name, boolean canManageWork) {}
+
+    @Transactional(readOnly = true)
+    public List<PlanTeam> teams(Actor actor, UUID planId) {
+        PlanAccess plan = access.requireRead(planId, actor);
+        return jdbc.query("""
+                SELECT t.id, t.name, tm.team_role FROM plan_team pt JOIN team t ON t.id = pt.team_id
+                LEFT JOIN team_membership tm ON tm.team_id = t.id AND tm.user_id = ?
+                WHERE pt.plan_id = ? AND (? OR tm.user_id IS NOT NULL)
+                ORDER BY lower(t.name), t.id
+                """, (rs, i) -> new PlanTeam(rs.getObject(1, UUID.class), rs.getString(2),
+                !plan.archived() && (AccessService.canEdit(plan, actor)
+                        || (actor.canCreatePlans() && "LEAD".equals(rs.getString(3))))),
+                actor.id(), planId, actor.isAdmin() || plan.planRole() != null);
+    }
+
+    @Transactional
+    public List<PlanTeam> attachTeam(Actor actor, UUID planId, UUID teamId) {
+        PlanAccess plan = access.requireOwner(planId, actor);
+        if (plan.archived()) throw ApiException.conflict("PLAN_ARCHIVED", "This plan is archived");
+        requireAttachableTeam(teamId, actor);
+        if (jdbc.update("INSERT INTO plan_team (plan_id, team_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
+                planId, teamId) == 1) {
+            audit.record(actor.id(), "PLAN_TEAM_ATTACHED", "PLAN", planId, planId, null, Map.of("teamId", teamId));
+        }
+        return teams(actor, planId);
+    }
+
     private static void validateDates(LocalDate start, LocalDate end) {
         if (start != null && end != null && end.isBefore(start)) {
             throw ApiException.badRequest("INVALID_DATES", "endDate must not be before startDate");
@@ -234,19 +266,42 @@ public class PlanService {
     }
 
     @Transactional(readOnly = true)
-    public List<PlanMemberResponse> workers(Actor actor, UUID planId) {
-        PlanAccess plan = access.requireEdit(planId, actor);
+    public List<PlanMemberResponse> workers(Actor actor, UUID planId, UUID requestedTeam) {
+        PlanAccess plan = access.requireRead(planId, actor);
+        UUID team = access.selectWorkTeam(plan, requestedTeam, actor);
+        if (plan.archived() || !access.canManageWork(plan, actor, team)) {
+            throw ApiException.forbidden("FORBIDDEN", "You cannot manage work for this team");
+        }
         return jdbc.query("""
                 SELECT u.id, u.name, u.email, u.role, COALESCE(pm.plan_role, 'TEAM_MEMBER') AS plan_role
                 FROM app_user u
                 LEFT JOIN plan_member pm ON pm.user_id = u.id AND pm.plan_id = ?
                 WHERE u.status = 'ACTIVE' AND u.role <> 'VIEWER'
-                  AND (pm.user_id IS NOT NULL OR EXISTS (
+                  AND ((? AND pm.user_id IS NOT NULL) OR EXISTS (
                       SELECT 1 FROM team_membership tm WHERE tm.team_id = ? AND tm.user_id = u.id
                   ))
                 ORDER BY lower(u.name), u.id
                 """, (rs, i) -> new PlanMemberResponse(rs.getObject("id", UUID.class), rs.getString("name"),
-                rs.getString("email"), rs.getString("role"), rs.getString("plan_role")), planId, plan.teamId());
+                rs.getString("email"), rs.getString("role"), rs.getString("plan_role")),
+                planId, AccessService.canEdit(plan, actor), team);
+    }
+
+    @Transactional(readOnly = true)
+    public List<PlanMemberResponse> editorCandidates(Actor actor, UUID planId) {
+        access.requireOwner(planId, actor);
+        return jdbc.query("""
+                SELECT u.id, u.name, u.email, u.role, COALESCE(pm.plan_role, 'TEAM_MEMBER')
+                FROM app_user u
+                LEFT JOIN plan_member pm ON pm.user_id = u.id AND pm.plan_id = ?
+                WHERE u.status = 'ACTIVE' AND u.role = 'ORGANIZER'
+                  AND COALESCE(pm.plan_role, 'VIEWER') NOT IN ('OWNER', 'EDITOR')
+                  AND (pm.user_id IS NOT NULL OR EXISTS (
+                      SELECT 1 FROM plan_team pt JOIN team_membership tm USING (team_id)
+                      WHERE pt.plan_id = ? AND tm.user_id = u.id
+                  ))
+                ORDER BY lower(u.name), u.id
+                """, (rs, i) -> new PlanMemberResponse(rs.getObject(1, UUID.class), rs.getString(2),
+                rs.getString(3), rs.getString(4), rs.getString(5)), planId, planId);
     }
 
     @Transactional

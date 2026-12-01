@@ -1,5 +1,13 @@
 # PROGRESS
 
+## Multi-team incident workflows
+
+- Flyway V6 links multiple responder teams to a plan and backfills the owning team of existing tasks and incidents from the plan's default. Team-only users see their team's work. Plan Owners and explicit Editors manage work across the plan.
+- An assignee can escalate an acknowledged or in-progress incident with a reason. The handoff starts a new acknowledgement deadline and is recorded in the incident audit trail.
+- SMTP delivery is optional. The in-app inbox and email queue have independent deduplication and retry state. Assigned open tasks get due-soon and overdue reminders.
+- Platform Admins can publish workflow versions for acknowledgement timeouts, automatic escalation limits, and reporter updates. Running incidents keep their pinned version.
+- Verified with 82 Maven tests against PostgreSQL, 36 frontend tests, frontend type checking and production build, the migration verifier, and 76 incident SQL checks. Email retry was verified with a test sender.
+
 ## Workspace check on 2026-11-22
 
 - This source snapshot has Flyway V1–V5, in-app notifications, read-only workflow administration, and keyword-only incident severity. The email and reminder, workflow editor, and AI implementations described in the handover are absent. D-023–D-025 record the planned designs.

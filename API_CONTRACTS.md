@@ -1,7 +1,7 @@
 # API CONTRACTS (Phases 2–6)
 
 Base path `/api/v1`. JSON. Auth: `Authorization: Bearer <token>` unless noted.
-This contract describes the V1–V5 source snapshot. Email preferences, workflow updates and severity suggestions have no endpoints in this snapshot. See D-023–D-025 for the planned designs.
+This contract includes multi-team plans and workflow editing. Email delivery is configured by deployment. AI severity suggestions are a future enhancement.
 Backend DTOs: `identity/IdentityDtos.java`, `planning/PlanningDtos.java`, `incident/IncidentDtos.java` · Frontend types: `frontend/src/api/types.ts`. Change both together.
 
 ## Error shape (every failure)
@@ -52,6 +52,10 @@ Other: `GET /actuator/health` (public), Swagger UI `/swagger-ui.html`.
 | `POST /plans` | ADMIN, ORGANIZER | `{title, description?, teamId?, startDate?, endDate?, visibility?}` → 201; creator becomes OWNER |
 | `GET /plans?status&q&page&size` | any | only plans the caller can read |
 | `GET /plans/{id}` | readers | includes `myPlanRole, canEdit, canManage`, counts |
+| `GET /plans/{id}/teams` | readers | team-only members see their own attached teams; returns `id, name, canManageWork` |
+| `PUT /plans/{id}/teams/{teamId}` | owner/admin | attach a managed team without changing the default |
+| `GET /plans/{id}/workers?teamId` | plan editors and leads for the selected team | eligible assignees for the selected team; omit for the default |
+| `GET /plans/{id}/editor-candidates` | owner/admin | eligible organizers from explicit plan membership or any attached team |
 | `PATCH /plans/{id}` | editors | partial; team change only by owner; optional `expectedVersion` |
 | `POST /plans/{id}/status` | owner/admin | `{status: DRAFT|ACTIVE|ARCHIVED}`; archive blocked while incidents unresolved |
 | `GET /plans/{id}/members`, `PUT …/members`, `DELETE …/members/{userId}` | readers / owner | `PUT {userId, planRole: EDITOR|VIEWER}` |
@@ -60,7 +64,7 @@ Other: `GET /actuator/health` (public), Swagger UI `/swagger-ui.html`.
 ## Tasks
 | Method & path | Who | Notes |
 |---|---|---|
-| `POST /plans/{id}/tasks` | editors | `{title, description?, eventId?, assigneeId?, priority?, deadline?}`; assignee must be eligible |
+| `POST /plans/{id}/tasks` | editors and owning team leads | `{title, description?, eventId?, assigneeId?, priority?, deadline?, teamId?}`; omitted team uses the plan default |
 | `GET /plans/{id}/tasks?status&assigneeId` | readers | |
 | `GET /tasks/mine?openOnly=true` | any | |
 | `GET /tasks/{id}` | readers | |
@@ -69,7 +73,8 @@ Other: `GET /actuator/health` (public), Swagger UI `/swagger-ui.html`.
 ## Incidents
 | Method & path | Who | Notes |
 |---|---|---|
-| `POST /plans/{id}/incidents` | non-viewer plan readers | header `Idempotency-Key` (≤100 chars, optional). **201** new, **200** replay of the same key |
+| `POST /plans/{id}/incidents` | non-viewer plan readers with access to the selected team | optional `teamId` defaults to the plan default. Header `Idempotency-Key` (≤100 chars, optional). **201** new, **200** replay |
+| `POST /incidents/{id}/escalate` | current assignee after acknowledgement or start | `{note, expectedVersion?}`; requires a nonblank reason and assigns the next responder or eligible plan owner |
 | `GET /incidents?planId&status&assignedToMe&unresolvedOnly&page&size` | any | visible plans only |
 | `GET /incidents/{id}` | readers | includes `allowedActions`, `ackOverdue`, `escalationLevel`, `version` |
 | `GET /incidents/{id}/history` | readers | `{assignments[], audit[]}` |
@@ -83,6 +88,7 @@ Other: `GET /actuator/health` (public), Swagger UI `/swagger-ui.html`.
 |---|---|---|
 | `GET /notifications?unreadOnly&page&size`, `GET /notifications/unread-count`, `POST /notifications/{id}/read`, `POST /notifications/read-all` | owner of the inbox | always scoped to the caller |
 | `GET /dashboard` | any | `{plans, openIncidents, myAssignedIncidents, overdueAcknowledgements, myOpenTasks, myOverdueTasks, upcomingEvents, unreadNotifications}` |
-| `GET /plans/{id}/audit?action&page&size` | readers | newest first |
+| `GET /plans/{id}/audit?action&page&size` | explicit plan members and admins | newest first; team-only members can see history per incident they can read |
 | `GET /admin/audit?action&page&size` | ADMIN | everything |
-| `GET /admin/workflow` | ADMIN | active definition (view only) |
+| `GET /admin/workflow` | ADMIN | active definition with `definitionId, definitionJson, version` |
+| `PUT /admin/workflow` | ADMIN | `{expectedVersion, config: {ackTimeoutMinutes, maxEscalationLevel, notifyReporter?}}`; publish a new version for future runs |

@@ -93,6 +93,12 @@ public class IncidentController {
         return service.reject(id, request, Actor.of(auth));
     }
 
+    @PostMapping("/incidents/{id}/escalate")
+    public IncidentResponse escalate(Authentication auth, @PathVariable UUID id,
+                                     @Valid @RequestBody ActionRequest request) {
+        return service.escalate(id, request, Actor.of(auth));
+    }
+
     @PostMapping("/incidents/{id}/start")
     public IncidentResponse start(Authentication auth, @PathVariable UUID id,
                                   @Valid @RequestBody(required = false) ActionRequest request) {
