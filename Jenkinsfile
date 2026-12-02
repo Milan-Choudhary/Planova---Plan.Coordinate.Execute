@@ -28,7 +28,7 @@ pipeline {
                         maven 'maven'
                     }
                     environment {
-                        DOCKER_HOST = 'tcp://docker:2375'
+                        DOCKER_HOST = 'tcp://localhost:2375'
                         TESTCONTAINERS_HOST_OVERRIDE = 'docker'
                     }
                     steps {
