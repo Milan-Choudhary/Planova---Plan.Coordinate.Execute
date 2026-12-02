@@ -10,7 +10,7 @@ export function SignupPage() {
   const [error, setError] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
 
-  if (status === 'authenticated') return <Navigate to="/" replace />;
+  if (status === 'authenticated') return <Navigate to="/dashboard" replace />;
 
   async function signup(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

@@ -1,5 +1,11 @@
 # PROGRESS
 
+## Combined feature-foundations and main verification
+
+- Flyway V6 remains the plan-teams migration. V7 adds event meetings, invitations, RSVP, and linked notifications.
+- Verified the combined tree with 83 Maven tests, 39 frontend tests, frontend type checking and production build, PostgreSQL schema assertions, and 76 incident SQL checks.
+- The meeting integration test covers invitations to members of an additional plan team, RSVP, and the associated inbox link.
+
 ## Multi-team incident workflows
 
 - Flyway V6 links multiple responder teams to a plan and backfills the owning team of existing tasks and incidents from the plan's default. Team-only users see their team's work. Plan Owners and explicit Editors manage work across the plan.
@@ -7,6 +13,16 @@
 - SMTP delivery is optional. The in-app inbox and email queue have independent deduplication and retry state. Assigned open tasks get due-soon and overdue reminders.
 - Platform Admins can publish workflow versions for acknowledgement timeouts, automatic escalation limits, and reporter updates. Running incidents keep their pinned version.
 - Verified with 82 Maven tests against PostgreSQL, 36 frontend tests, frontend type checking and production build, the migration verifier, and 76 incident SQL checks. Email retry was verified with a test sender.
+
+## Event meeting update on 2026-11-28
+
+- Added a migration for meeting links, attendee invitations, RSVP state, and
+  notification links. Invitees must already have active plan read access;
+  invitations do not grant access. Calendar sync remains deferred.
+- Frontend production build and all 37 frontend tests passed.
+- Backend production and test sources compiled using the locally available
+  JDK 25. The focused PostgreSQL integration test could not run because
+  Testcontainers could not find a Docker environment.
 
 ## Workspace check on 2026-11-22
 

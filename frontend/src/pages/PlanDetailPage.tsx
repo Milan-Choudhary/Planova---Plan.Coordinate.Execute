@@ -1,19 +1,19 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { apiFetch, newIdempotencyKey } from '../api/client';
+import { useAuth } from '../auth/AuthContext';
 import { messageOf, useLoad } from '../api/useLoad';
 import type {
-  AuditEntry, Incident, PageResponse, Plan, PlanEvent, PlanMember, PlanTeam, Severity, Task, TaskStatus, Team,
+  AuditEntry, EventInvitee, Incident, PageResponse, Plan, PlanEvent, PlanMember, PlanTeam, Severity, Task, TaskStatus, Team,
 } from '../api/types';
 import { fmt, LoadState, SeverityBadge, StatusBadge } from '../components/LoadState';
-import { useAuth } from '../auth/AuthContext';
 
 const TABS = ['overview', 'events', 'teams', 'tasks', 'incidents', 'members', 'audit'] as const;
 type Tab = typeof TABS[number];
 
 export function PlanDetailPage() {
-  const { user } = useAuth();
   const { planId = '' } = useParams();
+  const { user } = useAuth();
   const plan = useLoad<Plan>(`/api/v1/plans/${planId}`);
   const [tab, setTab] = useState<Tab>('overview');
 
@@ -31,7 +31,7 @@ export function PlanDetailPage() {
                 ))}
               </div>
               {tab === 'overview' && <Overview plan={p} reload={plan.reload} />}
-              {tab === 'events' && <Events plan={p} />}
+              {tab === 'events' && <Events plan={p} userId={user?.id} />}
               {tab === 'teams' && <PlanTeams plan={p} />}
               {tab === 'tasks' && <Tasks plan={p} />}
               {tab === 'incidents' && <PlanIncidents plan={p} />}
@@ -129,23 +129,76 @@ function Overview({ plan, reload }: { plan: Plan; reload: () => void }) {
   );
 }
 
-function Events({ plan }: { plan: Plan }) {
+function Events({ plan, userId }: { plan: Plan; userId?: string }) {
   const events = useLoad<PlanEvent[]>(`/api/v1/plans/${plan.id}/events`);
+  const invitees = useLoad<EventInvitee[]>(plan.canEdit ? `/api/v1/plans/${plan.id}/event-invitees` : null);
   const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
   const [startAt, setStartAt] = useState('');
   const [endAt, setEndAt] = useState('');
+  const [location, setLocation] = useState('');
+  const [category, setCategory] = useState('');
+  const [meetingLink, setMeetingLink] = useState('');
+  const [attendeeIds, setAttendeeIds] = useState<string[]>([]);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  async function add(e: FormEvent) {
+  function resetForm() {
+    setTitle('');
+    setDescription('');
+    setStartAt('');
+    setEndAt('');
+    setLocation('');
+    setCategory('');
+    setMeetingLink('');
+    setAttendeeIds([]);
+    setEditingId(null);
+  }
+
+  function edit(ev: PlanEvent) {
+    setEditingId(ev.id);
+    setTitle(ev.title);
+    setDescription(ev.description ?? '');
+    setStartAt(toLocalDateTime(ev.startAt));
+    setEndAt(toLocalDateTime(ev.endAt));
+    setLocation(ev.location ?? '');
+    setCategory(ev.category ?? '');
+    setMeetingLink(ev.meetingLink ?? '');
+    setAttendeeIds(ev.attendees.map((attendee) => attendee.userId));
+    setError(null);
+  }
+
+  async function save(e: FormEvent) {
     e.preventDefault();
     setError(null);
     if (!title.trim() || !startAt || !endAt) return setError('Title, start and end are required.');
     try {
-      await apiFetch(`/api/v1/plans/${plan.id}/events`, {
-        method: 'POST',
-        body: { title, startAt: new Date(startAt).toISOString(), endAt: new Date(endAt).toISOString() },
+      await apiFetch(editingId
+        ? `/api/v1/plans/${plan.id}/events/${editingId}`
+        : `/api/v1/plans/${plan.id}/events`, {
+        method: editingId ? 'PUT' : 'POST',
+        body: {
+          title: title.trim(),
+          description: description || undefined,
+          startAt: new Date(startAt).toISOString(),
+          endAt: new Date(endAt).toISOString(),
+          location: location || undefined,
+          category: category || undefined,
+          meetingLink: meetingLink || undefined,
+          clearMeetingLink: Boolean(editingId && !meetingLink.trim()),
+          attendeeIds,
+        },
       });
-      setTitle(''); setStartAt(''); setEndAt('');
+      resetForm();
+      events.reload();
+    } catch (err) {
+      setError(messageOf(err));
+    }
+  }
+  async function respond(eventId: string, status: 'ACCEPTED' | 'DECLINED') {
+    setError(null);
+    try {
+      await apiFetch(`/api/v1/plans/${plan.id}/events/${eventId}/rsvp`, { method: 'POST', body: { status } });
       events.reload();
     } catch (err) {
       setError(messageOf(err));
@@ -153,29 +206,89 @@ function Events({ plan }: { plan: Plan }) {
   }
   return (
     <div>
+      {error && <div className="alert alert-error" role="alert">{error}</div>}
       <LoadState load={events} what="events">
         {(list) => list.length === 0 ? <p className="muted">No events yet.</p> : (
           <table>
-            <thead><tr><th>Event</th><th>Starts</th><th>Ends</th></tr></thead>
-            <tbody>{list.map((ev) => <tr key={ev.id}><td>{ev.title}</td><td>{fmt(ev.startAt)}</td><td>{fmt(ev.endAt)}</td></tr>)}</tbody>
+            <thead><tr><th>Event</th><th>Starts</th><th>Ends</th><th>Where</th><th>Attendees / RSVP</th>{plan.canEdit && <th>Actions</th>}</tr></thead>
+            <tbody>{list.map((ev) => {
+              const myInvitation = ev.attendees.find((attendee) => attendee.userId === userId);
+              return (
+                <tr key={ev.id}>
+                  <td>{ev.title}</td>
+                  <td>{fmt(ev.startAt)}</td>
+                  <td>{fmt(ev.endAt)}</td>
+                  <td>
+                    {ev.location || '—'}
+                    {ev.meetingLink && <div><a href={ev.meetingLink} target="_blank" rel="noreferrer">Join meeting</a></div>}
+                  </td>
+                  <td>
+                    {ev.attendees.length === 0 ? <span className="muted">No invitees</span> : ev.attendees.map((attendee) => (
+                      <div key={attendee.userId}>{attendee.name} · {attendee.rsvpStatus.toLowerCase()}</div>
+                    ))}
+                    {myInvitation && plan.status !== 'ARCHIVED' && (
+                      <div className="row">
+                        <button type="button" className="btn btn-secondary" disabled={myInvitation.rsvpStatus === 'ACCEPTED'}
+                          onClick={() => void respond(ev.id, 'ACCEPTED')}>Accept</button>
+                        <button type="button" className="btn btn-secondary" disabled={myInvitation.rsvpStatus === 'DECLINED'}
+                          onClick={() => void respond(ev.id, 'DECLINED')}>Decline</button>
+                      </div>
+                    )}
+                  </td>
+                  {plan.canEdit && <td><button type="button" className="btn btn-secondary" onClick={() => edit(ev)}>Edit</button></td>}
+                </tr>
+              );
+            })}</tbody>
           </table>
         )}
       </LoadState>
       {plan.canEdit && (
-        <form onSubmit={add} noValidate aria-label="Add event">
-          <h2>Add event</h2>
-          {error && <div className="alert alert-error" role="alert">{error}</div>}
+        <form onSubmit={save} noValidate aria-label={editingId ? 'Edit event' : 'Add event'}>
+          <h2>{editingId ? 'Edit event' : 'Add event'}</h2>
           <label htmlFor="ev-title">Event title</label>
           <input id="ev-title" value={title} onChange={(e) => setTitle(e.target.value)} />
+          <label htmlFor="ev-description">Description</label>
+          <textarea id="ev-description" value={description} onChange={(e) => setDescription(e.target.value)} />
           <label htmlFor="ev-start">Starts</label>
           <input id="ev-start" type="datetime-local" value={startAt} onChange={(e) => setStartAt(e.target.value)} />
           <label htmlFor="ev-end">Ends</label>
           <input id="ev-end" type="datetime-local" value={endAt} onChange={(e) => setEndAt(e.target.value)} />
-          <button className="btn" type="submit">Add event</button>
+          <label htmlFor="ev-location">Location</label>
+          <input id="ev-location" value={location} onChange={(e) => setLocation(e.target.value)} />
+          <label htmlFor="ev-category">Category</label>
+          <input id="ev-category" value={category} onChange={(e) => setCategory(e.target.value)} />
+          <label htmlFor="ev-link">Meeting link (HTTP(S))</label>
+          <input id="ev-link" type="url" value={meetingLink} onChange={(e) => setMeetingLink(e.target.value)} />
+          <label htmlFor="ev-attendees">Invite plan readers</label>
+          {invitees.error && <p className="field-error" role="alert">{invitees.error.message}</p>}
+          <select
+            id="ev-attendees"
+            multiple
+            value={attendeeIds}
+            onChange={(e) => setAttendeeIds(Array.from(e.currentTarget.selectedOptions, (option) => option.value))}
+          >
+            {(invitees.data ?? []).map((invitee) => (
+              <option key={invitee.userId} value={invitee.userId}>{invitee.name} ({invitee.email})</option>
+            ))}
+            {(events.data ?? []).flatMap((ev) => ev.attendees)
+              .filter((attendee) => !invitees.data?.some((invitee) => invitee.userId === attendee.userId))
+              .filter((attendee, index, all) => all.findIndex((item) => item.userId === attendee.userId) === index)
+              .map((attendee) => <option key={attendee.userId} value={attendee.userId}>{attendee.name} ({attendee.email})</option>)}
+          </select>
+          <p className="muted">Invitees must already have permission to read this plan.</p>
+          <div className="row">
+            <button className="btn" type="submit">{editingId ? 'Save event' : 'Add event'}</button>
+            {editingId && <button className="btn btn-secondary" type="button" onClick={resetForm}>Cancel</button>}
+          </div>
         </form>
       )}
     </div>
   );
+}
+
+function toLocalDateTime(iso: string): string {
+  const date = new Date(iso);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
 
 const NEXT: Record<TaskStatus, TaskStatus[]> = {

@@ -70,7 +70,9 @@ Needs only the PostgreSQL 16 server binaries (`/usr/lib/postgresql/16/bin`):
 ```bash
 scripts/verify-migrations.sh
 ```
-Creates a throw-away cluster, applies all migrations through V6, runs the schema assertions, and deletes the cluster.
+Creates a throw-away cluster, applies all migrations through V7, runs the schema assertions, and deletes the cluster.
+
+The merged migration order keeps `V6__plan_teams.sql` and applies event meetings as V7. If your database already applied the meetings migration as V6 from the earlier branch, use a fresh database for the merged branch or arrange a data-preserving migration with the team before startup.
 `scripts/verify-incident-sql.sh` does the same for the incident SQL (76 checks incl. concurrent races; needs `python3` + `psycopg`).
 
 ## Status

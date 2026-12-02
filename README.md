@@ -3,7 +3,7 @@
 BTech CSE major project. React + TypeScript frontend, Spring Boot (Java 21) modular monolith, PostgreSQL 16 (Docker), Flyway.
 Plan events, assign tasks, and handle incidents with automatic assignment, acknowledgement, escalation, notifications and a full audit trail.
 
-**Status** — The V1–V5 baseline has passed backend, frontend, and PostgreSQL checks. See [PROGRESS.md](PROGRESS.md) for verification results and pending features.
+**Status** — V6 adds multi-team plans. V7 adds event invitations and RSVP. See [PROGRESS.md](PROGRESS.md) for verification results and [SETUP.md](SETUP.md) for migration guidance.
 **Run it:** [SETUP.md](SETUP.md).
 **Find your way around** — [PROJECT_STRUCTURE.md](PROJECT_STRUCTURE.md) maps the codebase and traces an incident from the frontend to the backend.
 

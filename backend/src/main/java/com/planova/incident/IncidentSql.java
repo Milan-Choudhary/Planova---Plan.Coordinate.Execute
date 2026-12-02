@@ -228,6 +228,13 @@ public final class IncidentSql {
             ON CONFLICT (recipient_id, channel, dedupe_key) DO NOTHING
             """;
 
+    public static final String INSERT_EVENT_NOTIFICATION = """
+            INSERT INTO notification (id, recipient_id, event_id, plan_id, type, channel, status, title, body,
+                                      dedupe_key, created_at)
+            VALUES (?, ?, ?, ?, ?, 'IN_APP', 'PENDING', ?, ?, ?, ?)
+            ON CONFLICT (recipient_id, channel, dedupe_key) DO NOTHING
+            """;
+
     public static final String MARK_NOTIFICATION_SENT = """
             UPDATE notification SET status = 'SENT', sent_at = ?, attempts = attempts + 1, last_error = NULL
             WHERE id = ? AND status <> 'SENT'

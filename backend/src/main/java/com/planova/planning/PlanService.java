@@ -7,19 +7,28 @@ import com.planova.common.ApiException;
 import com.planova.common.Db;
 import com.planova.common.PageResponse;
 import com.planova.identity.Actor;
+import com.planova.notification.NotificationService;
 import com.planova.planning.PlanningDtos.CreatePlanRequest;
+import com.planova.planning.PlanningDtos.EventAttendeeResponse;
+import com.planova.planning.PlanningDtos.EventInviteeResponse;
 import com.planova.planning.PlanningDtos.EventRequest;
 import com.planova.planning.PlanningDtos.EventResponse;
+import com.planova.planning.PlanningDtos.EventRsvpRequest;
 import com.planova.planning.PlanningDtos.PlanMemberRequest;
 import com.planova.planning.PlanningDtos.PlanMemberResponse;
 import com.planova.planning.PlanningDtos.PlanResponse;
 import com.planova.planning.PlanningDtos.PlanStatusRequest;
 import com.planova.planning.PlanningDtos.UpdatePlanRequest;
+import java.net.URI;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -36,11 +45,16 @@ public class PlanService {
     private final JdbcTemplate jdbc;
     private final AccessService access;
     private final AuditService audit;
+    private final NotificationService notifications;
+    private final Clock clock;
 
-    public PlanService(JdbcTemplate jdbc, AccessService access, AuditService audit) {
+    public PlanService(JdbcTemplate jdbc, AccessService access, AuditService audit,
+                       NotificationService notifications, Clock clock) {
         this.jdbc = jdbc;
         this.access = access;
         this.audit = audit;
+        this.notifications = notifications;
+        this.clock = clock;
     }
 
     // ================================================================ plans
@@ -355,46 +369,120 @@ public class PlanService {
     private static EventResponse mapEvent(java.sql.ResultSet rs) throws java.sql.SQLException {
         return new EventResponse(rs.getObject("id", UUID.class), rs.getObject("plan_id", UUID.class),
                 rs.getString("title"), rs.getString("description"), Db.instant(rs, "start_at"),
-                Db.instant(rs, "end_at"), rs.getString("location"), rs.getString("category"), rs.getLong("version"));
+                Db.instant(rs, "end_at"), rs.getString("location"), rs.getString("category"),
+                rs.getString("meeting_link"), rs.getLong("version"), List.of());
     }
 
     private static final String EVENT_COLUMNS =
-            "id, plan_id, title, description, start_at, end_at, location, category, version";
+            "id, plan_id, title, description, start_at, end_at, location, category, meeting_link, version";
 
     @Transactional(readOnly = true)
     public List<EventResponse> events(Actor actor, UUID planId) {
         access.requireRead(planId, actor);
-        return jdbc.query("SELECT " + EVENT_COLUMNS + " FROM plan_event WHERE plan_id = ? ORDER BY start_at, id",
+        List<EventResponse> events = jdbc.query(
+                "SELECT " + EVENT_COLUMNS + " FROM plan_event WHERE plan_id = ? ORDER BY start_at, id",
                 (rs, i) -> mapEvent(rs), planId);
+        return events.stream().map(this::completeEvent).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<EventInviteeResponse> eventInvitees(Actor actor, UUID planId) {
+        access.requireEdit(planId, actor);
+        return jdbc.query("""
+                SELECT u.id, u.name, u.email, u.role
+                FROM app_user u
+                WHERE u.status = 'ACTIVE'
+                  AND (u.role = 'ADMIN'
+                    OR EXISTS (SELECT 1 FROM plan_member pm WHERE pm.plan_id = ? AND pm.user_id = u.id)
+                    OR EXISTS (SELECT 1 FROM plan_team pt JOIN team_membership tm USING (team_id)
+                               WHERE pt.plan_id = ? AND tm.user_id = u.id))
+                ORDER BY lower(u.name), u.id
+                """, (rs, i) -> new EventInviteeResponse(rs.getObject("id", UUID.class), rs.getString("name"),
+                rs.getString("email"), rs.getString("role")), planId, planId);
     }
 
     @Transactional
     public EventResponse createEvent(Actor actor, UUID planId, EventRequest req) {
-        access.requireEdit(planId, actor);
+        PlanAccess plan = access.requireEdit(planId, actor);
         validateEvent(req);
         UUID id = UUID.randomUUID();
         jdbc.update("""
-                INSERT INTO plan_event (id, plan_id, title, description, start_at, end_at, location, category)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO plan_event (id, plan_id, title, description, start_at, end_at, location, category, meeting_link)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, id, planId, req.title().trim(), req.description(), Db.ts(req.startAt()), Db.ts(req.endAt()),
-                req.location(), req.category());
+                req.location(), req.category(), normalizedMeetingLink(req.meetingLink()));
+        if (req.attendeeIds() != null && !req.attendeeIds().isEmpty()) {
+            syncAttendees(actor, plan, planId, id, req.title().trim(), new LinkedHashSet<>(req.attendeeIds()));
+        }
         audit.record(actor.id(), "EVENT_CREATED", "EVENT", id, planId, null, Map.of("title", req.title().trim()));
         return event(planId, id);
     }
 
     @Transactional
     public EventResponse updateEvent(Actor actor, UUID planId, UUID eventId, EventRequest req) {
-        access.requireEdit(planId, actor);
+        PlanAccess plan = access.requireEdit(planId, actor);
         validateEvent(req);
         EventResponse before = event(planId, eventId);
+        Set<UUID> beforeAttendees = before.attendees().stream()
+                .map(EventAttendeeResponse::userId).collect(java.util.stream.Collectors.toSet());
+        String updatedMeetingLink = req.meetingLink() != null
+                ? normalizedMeetingLink(req.meetingLink())
+                : Boolean.TRUE.equals(req.clearMeetingLink()) ? null : before.meetingLink();
         jdbc.update("""
                 UPDATE plan_event SET title = ?, description = ?, start_at = ?, end_at = ?, location = ?,
-                       category = ?, version = version + 1, updated_at = now()
+                       category = ?, meeting_link = ?, version = version + 1, updated_at = now()
                 WHERE id = ? AND plan_id = ?
                 """, req.title().trim(), req.description(), Db.ts(req.startAt()), Db.ts(req.endAt()), req.location(),
-                req.category(), eventId, planId);
+                req.category(), updatedMeetingLink, eventId, planId);
+        if (req.attendeeIds() != null) {
+            syncAttendees(actor, plan, planId, eventId, req.title().trim(),
+                    new LinkedHashSet<>(req.attendeeIds()));
+        }
+        EventResponse after = event(planId, eventId);
+        if (eventDetailsChanged(before, req, updatedMeetingLink)) {
+            for (EventAttendeeResponse attendee : after.attendees()) {
+                if (beforeAttendees.contains(attendee.userId()) && !attendee.userId().equals(actor.id())) {
+                    notifications.enqueueForEvent(attendee.userId(), eventId, planId, "EVENT_UPDATED",
+                            "Event updated: " + after.title(), "The details for \"" + after.title() + "\" have changed.",
+                            "EVENT_UPDATED:" + eventId + ":" + after.version() + ":" + attendee.userId());
+                }
+            }
+        }
         audit.record(actor.id(), "EVENT_UPDATED", "EVENT", eventId, planId,
                 Map.of("title", before.title()), Map.of("title", req.title().trim()));
+        return after;
+    }
+
+    @Transactional
+    public EventResponse rsvp(Actor actor, UUID planId, UUID eventId, EventRsvpRequest req) {
+        PlanAccess plan = access.requireRead(planId, actor);
+        if (plan.archived()) {
+            throw ApiException.conflict("PLAN_ARCHIVED", "This plan is archived and read-only");
+        }
+        if (!"ACCEPTED".equals(req.status()) && !"DECLINED".equals(req.status())) {
+            throw ApiException.badRequest("INVALID_RSVP", "status must be ACCEPTED or DECLINED");
+        }
+        EventResponse current = event(planId, eventId);
+        String oldStatus = jdbc.query("""
+                SELECT rsvp_status FROM plan_event_attendee WHERE event_id = ? AND user_id = ?
+                """, (rs, i) -> rs.getString("rsvp_status"), eventId, actor.id()).stream().findFirst()
+                .orElseThrow(() -> ApiException.notFound("EVENT_INVITATION_NOT_FOUND", "Invitation not found"));
+        if (oldStatus.equals(req.status())) {
+            return current;
+        }
+        jdbc.update("""
+                UPDATE plan_event_attendee SET rsvp_status = ?, responded_at = ?
+                WHERE event_id = ? AND user_id = ?
+                """, req.status(), Db.ts(clock.instant()), eventId, actor.id());
+        UUID ownerId = jdbc.queryForObject("SELECT owner_id FROM plan WHERE id = ?", UUID.class, planId);
+        if (ownerId != null && !ownerId.equals(actor.id())) {
+            String responderName = jdbc.queryForObject("SELECT name FROM app_user WHERE id = ?", String.class,
+                    actor.id());
+            notifications.enqueueForEvent(ownerId, eventId, planId, "EVENT_RSVP",
+                    "RSVP received: " + current.title(),
+                    responderName + " " + req.status().toLowerCase(Locale.ROOT) + " your event invitation.",
+                    "EVENT_RSVP:" + eventId + ":" + actor.id() + ":" + UUID.randomUUID());
+        }
         return event(planId, eventId);
     }
 
@@ -413,14 +501,83 @@ public class PlanService {
     }
 
     private EventResponse event(UUID planId, UUID eventId) {
-        return jdbc.query("SELECT " + EVENT_COLUMNS + " FROM plan_event WHERE id = ? AND plan_id = ?",
+        EventResponse found = jdbc.query("SELECT " + EVENT_COLUMNS + " FROM plan_event WHERE id = ? AND plan_id = ?",
                         (rs, i) -> mapEvent(rs), eventId, planId).stream().findFirst()
                 .orElseThrow(() -> ApiException.notFound("EVENT_NOT_FOUND", "Event not found"));
+        return completeEvent(found);
+    }
+
+    private EventResponse completeEvent(EventResponse event) {
+        List<EventAttendeeResponse> attendees = jdbc.query("""
+                SELECT u.id, u.name, u.email, a.rsvp_status, a.responded_at
+                FROM plan_event_attendee a JOIN app_user u ON u.id = a.user_id
+                WHERE a.event_id = ? ORDER BY lower(u.name), u.id
+                """, (rs, i) -> new EventAttendeeResponse(rs.getObject("id", UUID.class), rs.getString("name"),
+                rs.getString("email"), rs.getString("rsvp_status"), Db.instant(rs, "responded_at")), event.id());
+        return new EventResponse(event.id(), event.planId(), event.title(), event.description(), event.startAt(),
+                event.endAt(), event.location(), event.category(), event.meetingLink(), event.version(), attendees);
+    }
+
+    private void syncAttendees(Actor actor, PlanAccess plan, UUID planId, UUID eventId, String eventTitle,
+                               Set<UUID> requested) {
+        Set<UUID> existing = jdbc.queryForList(
+                "SELECT user_id FROM plan_event_attendee WHERE event_id = ?", UUID.class, eventId)
+                .stream().collect(java.util.stream.Collectors.toSet());
+        for (UUID userId : requested) {
+            if (!existing.contains(userId) && !access.isActivePlanReader(userId, plan)) {
+                throw ApiException.badRequest("INVITEE_NOT_AVAILABLE",
+                        "Every invitee must be an active user who can already read this plan");
+            }
+        }
+        for (UUID userId : existing) {
+            if (!requested.contains(userId)) {
+                notifications.enqueueForEvent(userId, eventId, planId, "EVENT_INVITATION_CANCELLED",
+                        "Invitation cancelled: " + eventTitle, "Your invitation to \"" + eventTitle + "\" was cancelled.",
+                        "EVENT_INVITATION_CANCELLED:" + eventId + ":" + userId + ":" + UUID.randomUUID());
+                jdbc.update("DELETE FROM plan_event_attendee WHERE event_id = ? AND user_id = ?", eventId, userId);
+            }
+        }
+        for (UUID userId : requested) {
+            if (!existing.contains(userId)) {
+                jdbc.update("""
+                        INSERT INTO plan_event_attendee (event_id, plan_id, user_id)
+                        VALUES (?, ?, ?)
+                        """, eventId, planId, userId);
+                notifications.enqueueForEvent(userId, eventId, planId, "EVENT_INVITATION",
+                        "Event invitation: " + eventTitle, "You have been invited to \"" + eventTitle + "\".",
+                        "EVENT_INVITATION:" + eventId + ":" + userId);
+            }
+        }
+    }
+
+    private static boolean eventDetailsChanged(EventResponse before, EventRequest req, String updatedMeetingLink) {
+        return !Objects.equals(before.title(), req.title().trim())
+                || !Objects.equals(before.description(), req.description())
+                || !Objects.equals(before.startAt(), req.startAt())
+                || !Objects.equals(before.endAt(), req.endAt())
+                || !Objects.equals(before.location(), req.location())
+                || !Objects.equals(before.category(), req.category())
+                || !Objects.equals(before.meetingLink(), updatedMeetingLink);
     }
 
     private static void validateEvent(EventRequest req) {
         if (!req.endAt().isAfter(req.startAt())) {
             throw ApiException.badRequest("INVALID_TIMES", "endAt must be after startAt");
         }
+        if (req.meetingLink() != null && !req.meetingLink().isBlank()) {
+            try {
+                URI link = URI.create(req.meetingLink().trim());
+                if (link.getHost() == null || !("https".equalsIgnoreCase(link.getScheme())
+                        || "http".equalsIgnoreCase(link.getScheme()))) {
+                    throw new IllegalArgumentException();
+                }
+            } catch (IllegalArgumentException ex) {
+                throw ApiException.badRequest("INVALID_MEETING_LINK", "meetingLink must be an absolute HTTP(S) URL");
+            }
+        }
+    }
+
+    private static String normalizedMeetingLink(String meetingLink) {
+        return meetingLink == null || meetingLink.isBlank() ? null : meetingLink.trim();
     }
 }

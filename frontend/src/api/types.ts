@@ -119,6 +119,24 @@ export interface PlanEvent {
   endAt: string;
   location?: string;
   category?: string;
+  meetingLink?: string;
+  version: number;
+  attendees: EventAttendee[];
+}
+
+export interface EventAttendee {
+  userId: string;
+  name: string;
+  email: string;
+  rsvpStatus: 'PENDING' | 'ACCEPTED' | 'DECLINED';
+  respondedAt?: string;
+}
+
+export interface EventInvitee {
+  userId: string;
+  name: string;
+  email: string;
+  userRole: Role;
 }
 
 export interface Task {
@@ -195,6 +213,8 @@ export interface IncidentHistory {
 export interface AppNotification {
   id: string;
   incidentId?: string;
+  eventId?: string;
+  planId?: string;
   type: string;
   title: string;
   body?: string;

@@ -13,7 +13,7 @@ export function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const redirect = location.state as { from?: string; registered?: boolean } | null;
-  const from = redirect?.from ?? '/';
+  const from = redirect?.from ?? '/dashboard';
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');

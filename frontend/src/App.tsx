@@ -14,10 +14,13 @@ import { NotificationsPage } from './pages/NotificationsPage';
 import { PlanDetailPage } from './pages/PlanDetailPage';
 import { PlansPage } from './pages/PlansPage';
 import { TeamsPage } from './pages/TeamsPage';
+import LandingPage from './landing/pages/LandingPage.jsx';
+import './landing/styles/index.css';
 
 export function App() {
   return (
     <Routes>
+      <Route path="/" element={<LandingPage />} />
       <Route path="/login" element={<LoginPage />} />
       <Route path="/signup" element={<SignupPage />} />
       <Route
@@ -27,7 +30,7 @@ export function App() {
           </ProtectedRoute>
         }
       >
-        <Route path="/" element={<DashboardPage />} />
+        <Route path="/dashboard" element={<DashboardPage />} />
         <Route path="/plans" element={<PlansPage />} />
         <Route path="/plans/:planId" element={<PlanDetailPage />} />
         <Route path="/incidents" element={<IncidentsPage />} />
