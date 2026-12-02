@@ -24,6 +24,9 @@ pipeline {
         stage('Build and test') {
             parallel {
                 stage('Backend') {
+                    tools {
+                        maven 'maven'
+                    }
                     steps {
                         dir('backend') {
                             script {
@@ -34,6 +37,9 @@ pipeline {
                 }
 
                 stage('Frontend') {
+                    tools {
+                        nodejs 'nodejs'
+                    }
                     steps {
                         dir('frontend') {
                             script {
