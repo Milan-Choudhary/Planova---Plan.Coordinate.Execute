@@ -23,7 +23,7 @@ public class IncidentRepository {
             Db.uuid(rs, "reporter_id"), Db.uuid(rs, "assignee_id"), Db.instant(rs, "ack_deadline"),
             rs.getInt("current_sequence"), Db.instant(rs, "created_at"), Db.instant(rs, "updated_at"),
             Db.instant(rs, "acknowledged_at"), Db.instant(rs, "resolved_at"), Db.instant(rs, "closed_at"),
-            rs.getString("resolution_note"), rs.getLong("version"));
+            rs.getString("resolution_note"), rs.getLong("version"), Db.uuid(rs, "team_id"));
 
     private final JdbcTemplate jdbc;
 
@@ -42,9 +42,9 @@ public class IncidentRepository {
 
     /** @return false if this reporter already used this idempotency key */
     public boolean insert(UUID id, UUID planId, UUID eventId, String title, String description, Severity severity,
-                          UUID reporterId, String idempotencyKey, Instant now) {
+                          UUID reporterId, String idempotencyKey, Instant now, UUID teamId) {
         return jdbc.update(IncidentSql.INSERT_INCIDENT, id, planId, eventId, title, description, severity.name(),
-                reporterId, idempotencyKey, Db.ts(now), Db.ts(now)) == 1;
+                reporterId, idempotencyKey, Db.ts(now), Db.ts(now), teamId) == 1;
     }
 
     public Optional<UUID> findByIdempotency(UUID reporterId, String key) {
@@ -101,13 +101,16 @@ public class IncidentRepository {
 
     // ---- team / chain ------------------------------------------------------------------------
 
-    public Optional<UUID> planTeam(UUID planId) {
-        return jdbc.query(IncidentSql.PLAN_TEAM, (rs, i) -> Db.uuid(rs, "team_id"), planId)
-                .stream().filter(java.util.Objects::nonNull).findFirst();
+    public UUID planOwner(UUID planId) {
+        return jdbc.queryForObject(IncidentSql.PLAN_OWNER, UUID.class, planId);
     }
 
     public void lockTeam(UUID teamId) {
         jdbc.queryForList(IncidentSql.LOCK_TEAM, UUID.class, teamId);   // result unused: the lock is the point
+    }
+
+    public boolean isActiveResponder(UUID userId) {
+        return Boolean.TRUE.equals(jdbc.queryForObject(IncidentSql.ACTIVE_RESPONDER, Boolean.class, userId));
     }
 
     public List<ResponderSelector.Candidate> candidates(UUID teamId) {
@@ -125,6 +128,12 @@ public class IncidentRepository {
     // ---- workflow execution ------------------------------------------------------------------
 
     public record Definition(UUID id, String json) {
+    }
+
+    public Optional<Definition> runningDefinition(UUID incidentId) {
+        return jdbc.query(IncidentSql.SELECT_RUNNING_DEFINITION,
+                (rs, i) -> new Definition(rs.getObject("id", UUID.class), rs.getString("definition")), incidentId)
+                .stream().findFirst();
     }
 
     public Definition activeDefinition() {

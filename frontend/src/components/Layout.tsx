@@ -28,7 +28,12 @@ export function Layout() {
           <NavLink to="/incidents"><span className="nav-icon-dot">!</span>Incidents</NavLink>
           <NavLink to="/tasks"><ListTodo size={17} />My tasks</NavLink>
           <NavLink to="/teams"><Users size={17} />Teams</NavLink>
-          {user?.role === 'ADMIN' && <><span className="nav-caption nav-caption-admin">ADMINISTRATION</span><NavLink to="/admin/users"><Users size={17} />Users</NavLink><NavLink to="/admin/audit"><ShieldCheck size={17} />Audit log</NavLink></>}
+          {user?.role === 'ADMIN' && <>
+            <span className="nav-caption nav-caption-admin">ADMINISTRATION</span>
+            <NavLink to="/admin/users"><Users size={17} />Users</NavLink>
+            <NavLink to="/admin/audit"><ShieldCheck size={17} />Audit log</NavLink>
+            <NavLink to="/admin/workflow"><Waypoints size={17} />Workflow</NavLink>
+          </>}
         </nav>
         <div className="sidebar-foot"><span className="online-dot" />All systems operational</div>
       </aside>

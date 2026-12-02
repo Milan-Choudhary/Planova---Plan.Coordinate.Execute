@@ -4,12 +4,12 @@ import { apiFetch, newIdempotencyKey } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { messageOf, useLoad } from '../api/useLoad';
 import type {
-  AuditEntry, EventInvitee, Incident, PageResponse, Plan, PlanEvent, PlanMember, Severity, Task, TaskStatus,
+  AuditEntry, EventInvitee, Incident, PageResponse, Plan, PlanEvent, PlanMember, PlanTeam, Severity, Task, TaskStatus, Team,
 } from '../api/types';
 import { fmt, LoadState, SeverityBadge, StatusBadge } from '../components/LoadState';
 
-type Tab = 'overview' | 'events' | 'tasks' | 'incidents' | 'members' | 'audit';
-const TABS: Tab[] = ['overview', 'events', 'tasks', 'incidents', 'members', 'audit'];
+const TABS = ['overview', 'events', 'teams', 'tasks', 'incidents', 'members', 'audit'] as const;
+type Tab = typeof TABS[number];
 
 export function PlanDetailPage() {
   const { planId = '' } = useParams();
@@ -24,14 +24,15 @@ export function PlanDetailPage() {
           <>
             <section className="card">
               <h1>{p.title} <StatusBadge value={p.status} /></h1>
-              <p className="muted">Owner {p.ownerName} · Team {p.teamName ?? 'none'} · Your role {p.myPlanRole ?? 'via team'}</p>
+              <p className="muted">Owner {p.ownerName} · Default team {p.teamName ?? 'none'} · Your role {p.myPlanRole ?? 'via team'}</p>
               <div className="tabs" role="tablist">
-                {TABS.map((t) => (
+                {TABS.filter((t) => t !== 'audit' || p.myPlanRole || user?.role === 'ADMIN').map((t) => (
                   <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>{t}</button>
                 ))}
               </div>
               {tab === 'overview' && <Overview plan={p} reload={plan.reload} />}
               {tab === 'events' && <Events plan={p} userId={user?.id} />}
+              {tab === 'teams' && <PlanTeams plan={p} />}
               {tab === 'tasks' && <Tasks plan={p} />}
               {tab === 'incidents' && <PlanIncidents plan={p} />}
               {tab === 'members' && <Members plan={p} />}
@@ -41,6 +42,61 @@ export function PlanDetailPage() {
         )}
       </LoadState>
     </div>
+  );
+}
+
+function PlanTeams({ plan }: { plan: Plan }) {
+  const path = `/api/v1/plans/${plan.id}/teams`;
+  const teams = useLoad<PlanTeam[]>(path);
+  const canAttach = plan.canManage && plan.status !== 'ARCHIVED';
+  const available = useLoad<Team[]>(canAttach ? '/api/v1/teams' : null);
+  const [selection, setSelection] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  async function attach(event: FormEvent) {
+    event.preventDefault();
+    if (!selection) return;
+    setSaving(true);
+    setError('');
+    try {
+      await apiFetch(`${path}/${selection}`, { method: 'PUT' });
+      setSelection('');
+      teams.reload();
+    } catch (cause) {
+      setError(messageOf(cause));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <LoadState load={teams} what="plan teams">
+      {(list) => (
+        <>
+          <h2>Responder teams</h2>
+          {list.length ? <ul>{list.map((team) => <li key={team.id}>
+            {team.name}{team.id === plan.teamId && ' (default)'}
+          </li>)}</ul> : <p>No teams on this plan yet.</p>}
+          {canAttach && <LoadState load={available} what="available teams">
+            {(choices) => {
+              const attachable = choices.filter((t) => t.canManage && !list.some((team) => team.id === t.id));
+              return attachable.length ? (
+                <form onSubmit={attach}>
+                  {error && <p className="alert alert-error" role="alert">{error}</p>}
+                  <label htmlFor="plan-team-attach">Attach an existing team</label>
+                  <select id="plan-team-attach" value={selection} onChange={(e) => setSelection(e.target.value)}>
+                    <option value="">Choose a team</option>
+                    {attachable.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                  </select>
+                  <button className="btn" type="submit" disabled={!selection || saving}>Attach team</button>
+                </form>
+              ) : <p>Create more responder teams on the <Link to="/teams">Teams</Link> page.</p>;
+            }}
+          </LoadState>}
+        </>
+      )}
+    </LoadState>
   );
 }
 
@@ -243,10 +299,17 @@ const NEXT: Record<TaskStatus, TaskStatus[]> = {
 };
 
 function Tasks({ plan }: { plan: Plan }) {
+  const { user } = useAuth();
   const tasks = useLoad<PageResponse<Task>>(`/api/v1/plans/${plan.id}/tasks?size=100`);
-  const members = useLoad<PlanMember[]>(plan.canEdit ? `/api/v1/plans/${plan.id}/workers` : null);
+  const teams = useLoad<PlanTeam[]>(`/api/v1/plans/${plan.id}/teams`);
+  const [selectedTeam, setSelectedTeam] = useState('');
+  const manageable = teams.data?.filter((t) => t.canManageWork) ?? [];
+  const teamId = selectedTeam || manageable.find((t) => t.id === plan.teamId)?.id || manageable[0]?.id;
+  const canCreate = plan.canEdit || Boolean(teamId);
+  const members = useLoad<PlanMember[]>(canCreate ? `/api/v1/plans/${plan.id}/workers${teamId ? `?teamId=${teamId}` : ''}` : null);
   const [title, setTitle] = useState('');
   const [assigneeId, setAssigneeId] = useState('');
+  const [deadline, setDeadline] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   async function add(e: FormEvent) {
@@ -254,8 +317,10 @@ function Tasks({ plan }: { plan: Plan }) {
     setError(null);
     if (!title.trim()) return setError('Title is required.');
     try {
-      await apiFetch(`/api/v1/plans/${plan.id}/tasks`, { method: 'POST', body: { title, assigneeId: assigneeId || undefined } });
-      setTitle(''); setAssigneeId('');
+      await apiFetch(`/api/v1/plans/${plan.id}/tasks`, { method: 'POST', body: {
+        title, assigneeId: assigneeId || undefined, teamId, deadline: deadline ? new Date(deadline).toISOString() : undefined,
+      } });
+      setTitle(''); setAssigneeId(''); setDeadline('');
       tasks.reload();
     } catch (err) {
       setError(messageOf(err));
@@ -276,16 +341,18 @@ function Tasks({ plan }: { plan: Plan }) {
       <LoadState load={tasks} what="tasks">
         {(page) => page.items.length === 0 ? <p className="muted">No tasks yet.</p> : (
           <table>
-            <thead><tr><th>Task</th><th>Assignee</th><th>Deadline</th><th>Status</th><th /></tr></thead>
+            <thead><tr><th>Task</th><th>Owning team</th><th>Assignee</th><th>Deadline</th><th>Status</th><th /></tr></thead>
             <tbody>
               {page.items.map((t) => (
                 <tr key={t.id}>
                   <td>{t.title}</td>
+                  <td>{teams.data?.find((team) => team.id === t.teamId)?.name ?? '—'}</td>
                   <td>{t.assigneeName ?? '—'}</td>
                   <td className={t.overdue ? 'overdue' : undefined}>{fmt(t.deadline)}{t.overdue ? ' (overdue)' : ''}</td>
                   <td><StatusBadge value={t.status} /></td>
                   <td>
-                    {NEXT[t.status].map((s) => (
+                    {plan.status !== 'ARCHIVED' && user?.role !== 'VIEWER' && (plan.canEdit || t.assigneeId === user?.id
+                      || manageable.some((team) => team.id === t.teamId)) && NEXT[t.status].map((s) => (
                       <button key={s} type="button" className="btn btn-secondary" onClick={() => void move(t, s)}>
                         → {s.replace('_', ' ')}
                       </button>
@@ -297,16 +364,27 @@ function Tasks({ plan }: { plan: Plan }) {
           </table>
         )}
       </LoadState>
-      {plan.canEdit && (
+      {canCreate && (
         <form onSubmit={add} noValidate aria-label="Add task">
           <h2>Add task</h2>
           <label htmlFor="task-title">Task title</label>
           <input id="task-title" value={title} onChange={(e) => setTitle(e.target.value)} />
+          {manageable.length > 0 && <>
+            <label htmlFor="task-team">Owning team</label>
+            <select id="task-team" value={teamId} onChange={(e) => {
+              setSelectedTeam(e.target.value);
+              setAssigneeId('');
+            }}>
+              {manageable.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </select>
+          </>}
           <label htmlFor="task-assignee">Assign to</label>
           <select id="task-assignee" value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)}>
             <option value="">Unassigned</option>
             {members.data?.filter((m) => m.userRole !== 'VIEWER').map((m) => <option key={m.userId} value={m.userId}>{m.name}</option>)}
           </select>
+          <label htmlFor="task-deadline">Deadline (optional)</label>
+          <input id="task-deadline" type="datetime-local" value={deadline} onChange={(e) => setDeadline(e.target.value)} />
           <button className="btn" type="submit">Add task</button>
         </form>
       )}
@@ -315,7 +393,11 @@ function Tasks({ plan }: { plan: Plan }) {
 }
 
 function PlanIncidents({ plan }: { plan: Plan }) {
+  const { user } = useAuth();
   const incidents = useLoad<PageResponse<Incident>>(`/api/v1/incidents?planId=${plan.id}&size=50`);
+  const teams = useLoad<PlanTeam[]>(`/api/v1/plans/${plan.id}/teams`);
+  const [selectedTeam, setSelectedTeam] = useState('');
+  const teamId = selectedTeam || teams.data?.find((t) => t.id === plan.teamId)?.id || teams.data?.[0]?.id;
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [severity, setSeverity] = useState<Severity | ''>('');
@@ -332,7 +414,7 @@ function PlanIncidents({ plan }: { plan: Plan }) {
       await apiFetch(`/api/v1/plans/${plan.id}/incidents`, {
         method: 'POST',
         headers: { 'Idempotency-Key': key },
-        body: { title, description, severity: severity || undefined },
+        body: { title, description, severity: severity || undefined, teamId },
       });
       setTitle(''); setDescription(''); setSeverity('');
       setKey(newIdempotencyKey());
@@ -344,9 +426,10 @@ function PlanIncidents({ plan }: { plan: Plan }) {
   return (
     <div>
       <LoadState load={incidents} what="incidents">
-        {(page) => page.items.length === 0 ? <p className="muted">No incidents reported.</p> : <IncidentTable items={page.items} />}
+        {(page) => page.items.length === 0 ? <p className="muted">No incidents reported.</p>
+          : <IncidentTable items={page.items} teams={teams.data ?? []} />}
       </LoadState>
-      {plan.myPlanRole !== 'VIEWER' && plan.status !== 'ARCHIVED' && (
+      {user?.role !== 'VIEWER' && plan.status !== 'ARCHIVED' && (
         <form onSubmit={report} noValidate aria-label="Report incident">
           <h2>Report an incident</h2>
           {error && <div className="alert alert-error" role="alert">{error}</div>}
@@ -354,6 +437,12 @@ function PlanIncidents({ plan }: { plan: Plan }) {
           <input id="inc-title" value={title} onChange={(e) => setTitle(e.target.value)} />
           <label htmlFor="inc-desc">Details</label>
           <textarea id="inc-desc" value={description} onChange={(e) => setDescription(e.target.value)} />
+          {teams.data && teams.data.length > 0 && <>
+            <label htmlFor="incident-team">Owning team</label>
+            <select id="incident-team" value={teamId} onChange={(e) => setSelectedTeam(e.target.value)}>
+              {teams.data.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </select>
+          </>}
           <label htmlFor="inc-sev">Severity (the system may raise it)</label>
           <select id="inc-sev" value={severity} onChange={(e) => setSeverity(e.target.value as Severity | '')}>
             <option value="">Let the system decide</option>
@@ -366,14 +455,15 @@ function PlanIncidents({ plan }: { plan: Plan }) {
   );
 }
 
-export function IncidentTable({ items }: { items: Incident[] }) {
+function IncidentTable({ items, teams }: { items: Incident[]; teams: PlanTeam[] }) {
   return (
     <table>
-      <thead><tr><th>Incident</th><th>Severity</th><th>Status</th><th>Assignee</th><th>Ack by</th></tr></thead>
+      <thead><tr><th>Incident</th><th>Owning team</th><th>Severity</th><th>Status</th><th>Assignee</th><th>Ack by</th></tr></thead>
       <tbody>
         {items.map((i) => (
           <tr key={i.id}>
             <td><Link to={`/incidents/${i.id}`}>{i.title}</Link></td>
+            <td>{teams.find((team) => team.id === i.teamId)?.name ?? '—'}</td>
             <td><SeverityBadge value={i.severity} /></td>
             <td><StatusBadge value={i.status} /></td>
             <td>{i.assigneeName ?? '—'}{i.escalationLevel > 0 ? ` (escalated ×${i.escalationLevel})` : ''}</td>
@@ -389,7 +479,7 @@ function Members({ plan }: { plan: Plan }) {
   const path = `/api/v1/plans/${plan.id}/members`;
   const members = useLoad<PlanMember[]>(path);
   const canDelegate = plan.canManage && plan.status !== 'ARCHIVED';
-  const workers = useLoad<PlanMember[]>(canDelegate ? `/api/v1/plans/${plan.id}/workers` : null);
+  const candidates = useLoad<PlanMember[]>(canDelegate ? `/api/v1/plans/${plan.id}/editor-candidates` : null);
   const [selected, setSelected] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -407,7 +497,7 @@ function Members({ plan }: { plan: Plan }) {
       setSelected('');
       setNotice(grant ? 'Editor access granted.' : 'Editor access revoked.');
       members.reload();
-      workers.reload();
+      candidates.reload();
     } catch (err) {
       setError(messageOf(err));
     } finally {
@@ -420,30 +510,26 @@ function Members({ plan }: { plan: Plan }) {
       {error && <p className="alert alert-error" role="alert">{error}</p>}
       {notice && <p className="alert alert-ok" role="status">{notice}</p>}
       {canDelegate && (
-        <LoadState load={workers} what="eligible organizers">
-          {(list) => {
-            const candidates = list.filter((m) =>
-              m.userRole === 'ORGANIZER' && m.planRole !== 'OWNER' && m.planRole !== 'EDITOR');
-            return (
+        <LoadState load={candidates} what="eligible organizers">
+          {(list) => (
               <form className="card" onSubmit={(event) => {
                 event.preventDefault();
                 if (selected) void changeEditor(selected, true);
               }}>
                 <h2>Grant plan Editor access</h2>
                 <p className="muted">Editors can change the schedule and manage tasks and incidents across this plan.</p>
-                {candidates.length === 0 ? <p>No eligible organizers on this plan or its responder team.</p> : (
+                {list.length === 0 ? <p>No eligible organizers on this plan or its responder teams.</p> : (
                   <>
                     <label htmlFor="plan-editor">Organizer</label>
                     <select id="plan-editor" value={selected} onChange={(e) => setSelected(e.target.value)}>
                       <option value="">Choose an organizer</option>
-                      {candidates.map((m) => <option key={m.userId} value={m.userId}>{m.name} ({m.email})</option>)}
+                      {list.map((m) => <option key={m.userId} value={m.userId}>{m.name} ({m.email})</option>)}
                     </select>
                     <button type="submit" className="btn" disabled={!selected || busy}>Grant Editor access</button>
                   </>
                 )}
               </form>
-            );
-          }}
+          )}
         </LoadState>
       )}
       <LoadState load={members} what="members">

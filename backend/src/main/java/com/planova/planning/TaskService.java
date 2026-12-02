@@ -35,7 +35,7 @@ public class TaskService {
     private static final String SELECT = """
             SELECT k.id, k.plan_id, p.title AS plan_title, k.event_id, k.title, k.description, k.assignee_id,
                    u.name AS assignee_name, k.priority, k.status, k.deadline, k.created_by, k.created_at,
-                   k.updated_at, k.version
+                   k.updated_at, k.version, k.team_id
             FROM task k JOIN plan p ON p.id = k.plan_id LEFT JOIN app_user u ON u.id = k.assignee_id
             """;
 
@@ -63,24 +63,29 @@ public class TaskService {
                 rs.getString("priority"), status, deadline,
                 status.isOpen() && deadline != null && deadline.isBefore(clock.instant()),
                 rs.getObject("created_by", UUID.class), Db.instant(rs, "created_at"), Db.instant(rs, "updated_at"),
-                rs.getLong("version"));
+                rs.getLong("version"), rs.getObject("team_id", UUID.class));
     }
 
     // ================================================================ create / read
 
     @Transactional
     public TaskResponse create(Actor actor, UUID planId, CreateTaskRequest req) {
-        PlanAccess plan = access.requireEdit(planId, actor);
+        PlanAccess plan = access.requireRead(planId, actor);
+        UUID team = access.selectWorkTeam(plan, req.teamId(), actor);
+        if (plan.archived()) throw ApiException.conflict("PLAN_ARCHIVED", "This plan is archived");
+        if (!access.canManageWork(plan, actor, team)) {
+            throw ApiException.forbidden("FORBIDDEN", "You cannot manage tasks for this team");
+        }
         String priority = req.priority() == null ? "MEDIUM" : req.priority();
         requirePriority(priority);
         requireEventInPlan(planId, req.eventId());
-        requireEligibleAssignee(plan, req.assigneeId());
+        requireEligibleAssignee(plan, req.assigneeId(), team, !AccessService.canEdit(plan, actor));
         UUID id = UUID.randomUUID();
         jdbc.update("""
-                INSERT INTO task (id, plan_id, event_id, title, description, assignee_id, priority, deadline, created_by)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO task (id, plan_id, event_id, title, description, assignee_id, priority, deadline, created_by, team_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, id, planId, req.eventId(), req.title().trim(), req.description(), req.assigneeId(), priority,
-                Db.ts(req.deadline()), actor.id());
+                Db.ts(req.deadline()), actor.id(), team);
         Map<String, Object> after = new LinkedHashMap<>();
         after.put("title", req.title().trim());
         after.put("assigneeId", req.assigneeId());
@@ -95,8 +100,9 @@ public class TaskService {
     public PageResponse<TaskResponse> listForPlan(Actor actor, UUID planId, TaskStatus status, UUID assigneeId,
                                                   int page, int size) {
         access.requireRead(planId, actor);
-        StringBuilder where = new StringBuilder(" WHERE k.plan_id = ?");
-        List<Object> args = new ArrayList<>(List.of(planId));
+        StringBuilder where = new StringBuilder(" WHERE k.plan_id = ? AND ")
+                .append(AccessService.visibleWork("k.plan_id", "k.team_id"));
+        List<Object> args = new ArrayList<>(List.of(planId, actor.isAdmin(), actor.id(), actor.id()));
         if (status != null) {
             where.append(" AND k.status = ?");
             args.add(status.name());
@@ -112,8 +118,7 @@ public class TaskService {
     @Transactional(readOnly = true)
     public PageResponse<TaskResponse> mine(Actor actor, boolean openOnly, int page, int size) {
         StringBuilder where = new StringBuilder(" WHERE k.assignee_id = ? AND ")
-                .append(AccessService.VISIBLE_PLAN_PREDICATE.replace("p.id", "k.plan_id")
-                        .replace("p.team_id", "(SELECT team_id FROM plan WHERE id = k.plan_id)"));
+                .append(AccessService.visibleWork("k.plan_id", "k.team_id"));
         List<Object> args = new ArrayList<>(List.of(actor.id(), actor.isAdmin(), actor.id(), actor.id()));
         if (openOnly) {
             where.append(" AND k.status IN ('TODO','IN_PROGRESS')");
@@ -139,7 +144,7 @@ public class TaskService {
     @Transactional(readOnly = true)
     public TaskResponse get(Actor actor, UUID taskId) {
         TaskResponse t = load(taskId);
-        access.requireRead(t.planId(), actor);          // 404 for tasks of plans the caller cannot read
+        access.requireWorkRead(access.requireRead(t.planId(), actor), actor, t.teamId());
         return t;
     }
 
@@ -154,13 +159,14 @@ public class TaskService {
     public TaskResponse update(Actor actor, UUID taskId, UpdateTaskRequest req) {
         TaskResponse before = lockTask(taskId);
         PlanAccess plan = access.requireRead(before.planId(), actor);
+        access.requireWorkRead(plan, actor, before.teamId());
         if (!actor.canWrite()) {
             throw ApiException.forbidden("FORBIDDEN", "Your role is read-only");
         }
         if (plan.archived()) {
             throw ApiException.conflict("PLAN_ARCHIVED", "This plan is archived and read-only");
         }
-        boolean editor = AccessService.canEdit(plan, actor);
+        boolean editor = access.canManageWork(plan, actor, before.teamId());
         boolean isAssignee = actor.id().equals(before.assigneeId());
         boolean onlyStatus = req.title() == null && req.description() == null && req.eventId() == null
                 && req.assigneeId() == null && req.clearAssignee() == null && req.priority() == null
@@ -187,7 +193,7 @@ public class TaskService {
         UUID newAssignee = Boolean.TRUE.equals(req.clearAssignee()) ? null
                 : req.assigneeId() != null ? req.assigneeId() : before.assigneeId();
         if (req.assigneeId() != null && !req.assigneeId().equals(before.assigneeId())) {
-            requireEligibleAssignee(plan, req.assigneeId());
+            requireEligibleAssignee(plan, req.assigneeId(), before.teamId(), !AccessService.canEdit(plan, actor));
         }
         Instant newDeadline = Boolean.TRUE.equals(req.clearDeadline()) ? null
                 : req.deadline() != null ? req.deadline() : before.deadline();
@@ -251,8 +257,8 @@ public class TaskService {
         }
     }
 
-    private void requireEligibleAssignee(PlanAccess plan, UUID assigneeId) {
-        if (assigneeId != null && !access.isEligibleWorker(assigneeId, plan)) {
+    private void requireEligibleAssignee(PlanAccess plan, UUID assigneeId, UUID team, boolean teamOnly) {
+        if (assigneeId != null && !access.isEligibleWorker(assigneeId, plan, team, teamOnly)) {
             throw ApiException.badRequest("INELIGIBLE_ASSIGNEE",
                     "That user is not an active, non-viewer member of this plan or its team");
         }

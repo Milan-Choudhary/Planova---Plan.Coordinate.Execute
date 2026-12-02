@@ -24,13 +24,16 @@ public class AuditController {
         this.access = access;
     }
 
-    /** Audit trail of one plan: anyone who may read the plan may read its history (404 otherwise). */
+    /** Team-only members use the scoped history on each incident. */
     @GetMapping("/plans/{planId}/audit")
     public PageResponse<AuditQueryService.Entry> forPlan(Authentication auth, @PathVariable UUID planId,
                                                          @RequestParam(required = false) String action,
                                                          @RequestParam(defaultValue = "0") int page,
                                                          @RequestParam(defaultValue = "20") int size) {
-        access.requireRead(planId, Actor.of(auth));
+        Actor actor = Actor.of(auth);
+        if (access.requireRead(planId, actor).planRole() == null && !actor.isAdmin()) {
+            throw com.planova.common.ApiException.forbidden("FORBIDDEN", "Plan audit requires a plan role");
+        }
         return audit.search(planId, action, page, size);
     }
 

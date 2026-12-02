@@ -1,4 +1,4 @@
-# DATA MODEL (Flyway V1–V6)
+# DATA MODEL (Flyway V1–V7)
 
 | Table | Purpose | Key constraints |
 |---|---|---|

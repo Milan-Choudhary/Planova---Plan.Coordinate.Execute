@@ -1,6 +1,7 @@
 package com.planova.incident;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -59,6 +60,62 @@ class IncidentWorkflowIntegrationTest extends FlowTestSupport {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM notification WHERE incident_id = ?::uuid "
                 + "AND recipient_id = ? AND type = 'INCIDENT_ASSIGNED'", Integer.class, id, w.first().getId()))
                 .isEqualTo(1);
+    }
+
+    @Test
+    void workflowEditPinsExistingIncidentsAndAppliesToNewOnes() throws Exception {
+        World w = world();
+        User admin = user(Role.ADMIN);
+        String path = "/api/v1/admin/workflow";
+        var original = get(admin, path).andExpect(status().isOk());
+        String oldVersion = field(original, "$.version");
+        String originalConfig = field(original, "$.definitionJson");
+        String existing = id(report(w, w.organizer(), "Existing issue"));
+        String changed = """
+                {"expectedVersion":%s,"config":{"ackTimeoutMinutes":{"LOW":4,"MEDIUM":4,"HIGH":4,"CRITICAL":4},
+                 "maxEscalationLevel":1,"notifyReporter":false}}
+                """.formatted(oldVersion);
+        mvc.perform(put(path).header("Authorization", bearer(w.first()))
+                .contentType("application/json").content(changed)).andExpect(status().isForbidden());
+        var saved = mvc.perform(put(path).header("Authorization", bearer(admin))
+                .contentType("application/json").content(changed)).andExpect(status().isOk());
+        String version = field(saved, "$.version");
+        try {
+            mvc.perform(put(path).header("Authorization", bearer(admin))
+                    .contentType("application/json").content(changed)).andExpect(status().isConflict());
+            post(w.first(), "/api/v1/incidents/" + existing + "/acknowledge", "{}").andExpect(status().isOk());
+            post(w.first(), "/api/v1/incidents/" + existing + "/escalate", "{\"note\":\"Need help\"}")
+                    .andExpect(status().isOk());
+            String fresh = id(report(w, w.organizer(), "New issue"));
+            assertThat(jdbc.queryForObject("SELECT extract(epoch FROM ack_deadline - updated_at)::int FROM incident WHERE id = ?::uuid",
+                    Integer.class, existing)).isEqualTo(30 * 60);
+            assertThat(jdbc.queryForObject("SELECT extract(epoch FROM ack_deadline - updated_at)::int FROM incident WHERE id = ?::uuid",
+                    Integer.class, fresh)).isEqualTo(4 * 60);
+        } finally {
+            mvc.perform(put(path).header("Authorization", bearer(admin)).contentType("application/json")
+                    .content("{\"expectedVersion\":%s,\"config\":%s}".formatted(version, originalConfig)))
+                    .andExpect(status().isOk());
+        }
+    }
+
+    @Test
+    void acknowledgedResponderCanEscalateAndOwnerIsTheFinalFallback() throws Exception {
+        World w = world();
+        String id = id(report(w, w.organizer(), "Session display stopped"));
+        String path = "/api/v1/incidents/" + id;
+        post(w.first(), path + "/acknowledge", "{}").andExpect(status().isOk());
+        post(w.first(), path + "/escalate", "{}").andExpect(status().isBadRequest());
+        post(w.first(), path + "/escalate", "{\"note\":\"Need assistance\"}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.assigneeId").value(w.second().getId().toString()))
+                .andExpect(jsonPath("$.status").value("ASSIGNED"));
+        post(w.second(), path + "/acknowledge", "{}").andExpect(status().isOk());
+        post(w.second(), path + "/start", "{}").andExpect(status().isOk());
+        post(w.second(), path + "/escalate", "{\"note\":\"Owner decision required\"}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.assigneeId").value(w.organizer().getId().toString()));
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM audit_record WHERE entity_id = ?::uuid
+                  AND action = 'INCIDENT_ESCALATION_REQUESTED'
+                """, Integer.class, id)).isEqualTo(2);
     }
 
     @Test

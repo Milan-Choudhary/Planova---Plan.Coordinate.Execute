@@ -51,6 +51,7 @@ public class IncidentService {
     private final AccessService access;
     private final AssignmentService assignments;
     private final WorkflowService workflow;
+    private final WorkflowConfigProvider workflowConfig;
     private final EscalationService escalation;
     private final AuditService audit;
     private final AuditQueryService auditQuery;
@@ -60,13 +61,15 @@ public class IncidentService {
     private final Clock clock;
 
     public IncidentService(IncidentRepository repo, AccessService access, AssignmentService assignments,
-                           WorkflowService workflow, EscalationService escalation, AuditService audit,
+                           WorkflowService workflow, WorkflowConfigProvider workflowConfig,
+                           EscalationService escalation, AuditService audit,
                            AuditQueryService auditQuery, NotificationService notifications,
                            ApplicationEventPublisher events, JdbcTemplate jdbc, Clock clock) {
         this.repo = repo;
         this.access = access;
         this.assignments = assignments;
         this.workflow = workflow;
+        this.workflowConfig = workflowConfig;
         this.escalation = escalation;
         this.audit = audit;
         this.auditQuery = auditQuery;
@@ -77,11 +80,7 @@ public class IncidentService {
     }
 
     /** Row (as read under the lock) together with the caller's plan access. */
-    private record Ctx(IncidentRow row, PlanAccess plan) {
-        boolean canManage(Actor actor) {
-            return AccessService.canEdit(plan, actor);
-        }
-
+    private record Ctx(IncidentRow row, PlanAccess plan, boolean managesWork) {
         boolean isAssignee(Actor actor) {
             return actor.id().equals(row.assigneeId());
         }
@@ -103,6 +102,7 @@ public class IncidentService {
             throw ApiException.conflict("PLAN_ARCHIVED", "This plan is archived and read-only");
         }
         String key = normalizeKey(idempotencyKey);
+        UUID team = access.selectWorkTeam(plan, req.teamId(), actor);
         if (req.eventId() != null) {
             Integer n = jdbc.queryForObject("SELECT count(*) FROM plan_event WHERE id = ? AND plan_id = ?",
                     Integer.class, req.eventId(), planId);
@@ -122,7 +122,7 @@ public class IncidentService {
         UUID id = UUID.randomUUID();
         Instant now = clock.instant();
         boolean inserted = repo.insert(id, planId, req.eventId(), req.title().trim(), req.description().trim(),
-                sev.severity(), actor.id(), key, now);
+                sev.severity(), actor.id(), key, now, team);
         if (!inserted) {
             // Lost a race with an identical concurrent request: the unique index made us a no-op.
             UUID existing = repo.findByIdempotency(actor.id(), key)
@@ -167,10 +167,9 @@ public class IncidentService {
         int s = Db.clampSize(size);
         StringBuilder from = new StringBuilder("""
                 FROM incident i JOIN plan p ON p.id = i.plan_id
-                LEFT JOIN plan_member pm ON pm.plan_id = p.id AND pm.user_id = ?
                 WHERE
-                """).append(AccessService.VISIBLE_PLAN_PREDICATE);
-        List<Object> args = new ArrayList<>(List.of(actor.id(), actor.isAdmin(), actor.id(), actor.id()));
+                """).append(AccessService.visibleWork("i.plan_id", "i.team_id"));
+        List<Object> args = new ArrayList<>(List.of(actor.isAdmin(), actor.id(), actor.id()));
         if (planId != null) {
             from.append(" AND i.plan_id = ?");
             args.add(planId);
@@ -207,7 +206,7 @@ public class IncidentService {
     @Transactional(readOnly = true)
     public IncidentHistoryResponse history(UUID id, Actor actor) {
         IncidentRow row = repo.find(id).orElseThrow(IncidentService::notFound);
-        access.requireRead(row.planId(), actor);
+        access.requireWorkRead(access.requireRead(row.planId(), actor), actor, row.teamId());
         List<AssignmentResponse> rows = jdbc.query("""
                 SELECT a.sequence, a.assignee_id, au.name AS assignee_name, a.reason, a.status,
                        a.assigned_by, bu.name AS by_name, a.assigned_at, a.ack_deadline, a.acknowledged_at, a.ended_at
@@ -264,7 +263,7 @@ public class IncidentService {
     @Transactional
     public IncidentResponse resolve(UUID id, ActionRequest req, Actor actor) {
         Ctx c = begin(id, actor);
-        if (!c.isAssignee(actor) && !c.canManage(actor)) {
+        if (!c.isAssignee(actor) && !c.managesWork()) {
             throw notAssignee(id, actor);
         }
         if (c.row.status() == IncidentStatus.RESOLVED) {
@@ -280,14 +279,14 @@ public class IncidentService {
             throw stale();
         }
         repo.completeAssignment(id, now);
-        // Resolved: the execution is done, so the escalation scanner can never pick this incident up again.
-        repo.setExecutionStatus(id, "COMPLETED", null, now);
         Map<String, Object> after = new LinkedHashMap<>();
         after.put("status", "RESOLVED");
         after.put("resolutionNote", note);
         audit.record(actor.id(), "INCIDENT_RESOLVED", "INCIDENT", id, c.row.planId(), snapshot(c.row), after);
         tellReporter(c, actor, "INCIDENT_RESOLVED", "Your incident was resolved",
                 c.row.title() + " has been marked resolved.", "INCIDENT_RESOLVED:" + id + ":" + c.row.currentSequence());
+        // Resolved: the execution is done, so the escalation scanner can never pick this incident up again.
+        repo.setExecutionStatus(id, "COMPLETED", null, now);
         return view(id, actor);
     }
 
@@ -332,13 +331,13 @@ public class IncidentService {
     @Transactional
     public IncidentResponse assign(UUID id, AssignRequest req, Actor actor) {
         Ctx c = begin(id, actor);
-        if (!c.canManage(actor)) {
-            throw ApiException.forbidden("FORBIDDEN", "Only an administrator or plan editor can assign incidents");
+        if (!c.managesWork()) {
+            throw ApiException.forbidden("FORBIDDEN", "You cannot assign incidents for this team");
         }
         if (!c.row.status().canBeAssigned()) {
             throw invalid(c, "assigned");
         }
-        if (!access.isEligibleWorker(req.assigneeId(), c.plan)) {
+        if (!access.isEligibleWorker(req.assigneeId(), c.plan, c.row.teamId(), !AccessService.canEdit(c.plan, actor))) {
             throw ApiException.badRequest("INELIGIBLE_ASSIGNEE",
                     "That user is not an active, non-viewer member of this plan or its team");
         }
@@ -368,11 +367,29 @@ public class IncidentService {
         return view(id, actor);
     }
 
+    @Transactional
+    public IncidentResponse escalate(UUID id, ActionRequest req, Actor actor) {
+        Ctx c = begin(id, actor);
+        requireAssignee(c, actor);
+        requireVersion(c, req);
+        if (c.row.status() != IncidentStatus.ACKNOWLEDGED && c.row.status() != IncidentStatus.IN_PROGRESS) {
+            throw invalid(c, "escalated");
+        }
+        if (req.note() == null || req.note().isBlank()) {
+            throw ApiException.badRequest("ESCALATION_REASON_REQUIRED", "Describe why help is needed");
+        }
+        escalation.handoff(c.row, c.plan.ownerId(), actor.id());
+        audit.record(actor.id(), "INCIDENT_ESCALATION_REQUESTED", "INCIDENT", id, c.row.planId(),
+                snapshot(c.row), Map.of("note", req.note().trim()));
+        return view(id, actor);
+    }
+
     // ================================================================ helpers
 
     private Ctx begin(UUID id, Actor actor) {
         IncidentRow peek = repo.find(id).orElseThrow(IncidentService::notFound);
         PlanAccess plan = access.requireRead(peek.planId(), actor);            // 404 if unreadable
+        access.requireWorkRead(plan, actor, peek.teamId());
         if (!actor.canWrite()) {
             throw ApiException.forbidden("FORBIDDEN", "Your role is read-only");
         }
@@ -380,7 +397,7 @@ public class IncidentService {
             throw ApiException.conflict("PLAN_ARCHIVED", "This plan is archived and read-only");
         }
         IncidentRow row = repo.lock(id).orElseThrow(IncidentService::notFound); // fresh state under the lock
-        return new Ctx(row, plan);
+        return new Ctx(row, plan, access.canManageWork(plan, actor, row.teamId()));
     }
 
     private void requireAssignee(Ctx c, Actor actor) {
@@ -405,7 +422,7 @@ public class IncidentService {
     }
 
     private void requireManagerOrReporter(Ctx c, Actor actor) {
-        if (!c.canManage(actor) && !c.isReporter(actor)) {
+        if (!c.managesWork() && !c.isReporter(actor)) {
             throw ApiException.forbidden("FORBIDDEN", "Only the reporter or a plan editor can do this");
         }
     }
@@ -436,7 +453,7 @@ public class IncidentService {
     }
 
     private void tellReporter(Ctx c, Actor actor, String type, String title, String body, String dedupeKey) {
-        if (!actor.id().equals(c.row.reporterId())) {
+        if (!actor.id().equals(c.row.reporterId()) && workflowConfig.forIncident(c.row.id()).config().notifyReporter()) {
             notifications.enqueue(c.row.reporterId(), c.row.id(), type, title, body, dedupeKey);
         }
     }
@@ -454,9 +471,10 @@ public class IncidentService {
     private IncidentResponse view(UUID id, Actor actor) {
         IncidentRow row = repo.find(id).orElseThrow(IncidentService::notFound);
         PlanAccess plan = access.requireRead(row.planId(), actor);            // 404 unless readable
+        access.requireWorkRead(plan, actor, row.teamId());
         Map<UUID, String> names = names(row.reporterId(), row.assigneeId());
         String planTitle = jdbc.queryForObject("SELECT title FROM plan WHERE id = ?", String.class, row.planId());
-        boolean canManage = AccessService.canEdit(plan, actor) && !plan.archived();
+        boolean canManage = access.canManageWork(plan, actor, row.teamId()) && !plan.archived();
         List<String> actions = !actor.canWrite() || plan.archived() ? List.of()
                 : IncidentPolicy.allowedActions(row.status(), actor.id().equals(row.assigneeId()), canManage,
                 actor.id().equals(row.reporterId()));
@@ -466,7 +484,7 @@ public class IncidentService {
                 row.severity(), row.status(), row.reporterId(), names.get(row.reporterId()), row.assigneeId(),
                 row.assigneeId() == null ? null : names.get(row.assigneeId()), row.ackDeadline(), overdue,
                 Math.max(row.currentSequence() - 1, 0), row.createdAt(), row.updatedAt(), row.acknowledgedAt(),
-                row.resolvedAt(), row.closedAt(), row.resolutionNote(), row.version(), actions);
+                row.resolvedAt(), row.closedAt(), row.resolutionNote(), row.version(), actions, row.teamId());
     }
 
     private Map<UUID, String> names(UUID... ids) {

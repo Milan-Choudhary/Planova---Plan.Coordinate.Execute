@@ -9,12 +9,40 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.planova.FlowTestSupport;
 import com.planova.identity.Role;
 import com.planova.identity.User;
+import com.planova.notification.NotificationService;
+import java.time.Duration;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** Plans, events, tasks and their permissions. STATUS: written but NOT YET EXECUTED (needs Maven + Docker). */
 class PlanningIntegrationTest extends FlowTestSupport {
+
+    @Autowired NotificationService notifications;
+    @Autowired TransactionTemplate transactions;
+
+    @Test
+    void sendsOneReminderPerAssigneeDeadlineAndWindow() throws Exception {
+        User owner = user(Role.ORGANIZER);
+        User assignee = user(Role.TEAM_MEMBER);
+        UUID plan = plan(owner, team(assignee));
+        String deadline = clock.instant().plus(Duration.ofHours(1)).toString();
+        post(owner, "/api/v1/plans/" + plan + "/tasks", """
+                {"title":"Venue lighting","assigneeId":"%s","deadline":"%s"}
+                """.formatted(assignee.getId(), deadline)).andExpect(status().isCreated());
+        var reminders = new TaskReminderService(jdbc, notifications, clock);
+        transactions.executeWithoutResult(status -> reminders.remind());
+        transactions.executeWithoutResult(status -> reminders.remind());
+        clock.advance(Duration.ofHours(2));
+        transactions.executeWithoutResult(status -> reminders.remind());
+        transactions.executeWithoutResult(status -> reminders.remind());
+        assertThat(jdbc.queryForList("""
+                SELECT title FROM notification WHERE recipient_id = ? AND type = 'TASK_DEADLINE'
+                ORDER BY title
+                """, String.class, assignee.getId())).containsExactly("Task due within 24 hours", "Task overdue");
+    }
 
     @Test
     @DisplayName("organizer creates a plan, an event and a task assigned to a team member")
@@ -85,6 +113,45 @@ class PlanningIntegrationTest extends FlowTestSupport {
     }
 
     @Test
+    void teamLeadsManageOnlyTheirTeamsWorkOnTheSamePlan() throws Exception {
+        User owner = user(Role.ORGANIZER);
+        User venueLead = user(Role.ORGANIZER);
+        User cateringLead = user(Role.ORGANIZER);
+        UUID venue = team(venueLead);
+        UUID catering = team(cateringLead);
+        jdbc.update("UPDATE team SET created_by = ? WHERE id IN (?, ?)", owner.getId(), venue, catering);
+        jdbc.update("UPDATE team_membership SET team_role = 'LEAD' WHERE team_id IN (?, ?)", venue, catering);
+        String path = "/api/v1/plans/" + plan(owner, venue);
+
+        mvc.perform(put(path + "/teams/" + catering).header("Authorization", bearer(venueLead)))
+                .andExpect(status().isForbidden());
+        mvc.perform(put(path + "/teams/" + catering).header("Authorization", bearer(owner)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2));
+        get(cateringLead, path + "/teams").andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1));
+        get(owner, path + "/editor-candidates").andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2));
+
+        String venueTask = id(post(venueLead, path + "/tasks", "{\"title\":\"Venue check\"}")
+                .andExpect(status().isCreated()));
+        String cateringTask = id(post(cateringLead, path + "/tasks",
+                "{\"title\":\"Catering check\",\"teamId\":\"%s\"}".formatted(catering))
+                .andExpect(status().isCreated()));
+        get(owner, path + "/tasks").andExpect(status().isOk()).andExpect(jsonPath("$.totalItems").value(2));
+        get(venueLead, path + "/tasks").andExpect(status().isOk()).andExpect(jsonPath("$.totalItems").value(1));
+        patch(venueLead, "/api/v1/tasks/" + venueTask, "{\"title\":\"Venue lights\"}").andExpect(status().isOk());
+        patch(venueLead, "/api/v1/tasks/" + cateringTask, "{\"title\":\"Out of scope\"}")
+                .andExpect(status().isNotFound());
+        String incident = id(post(cateringLead, path + "/incidents",
+                "{\"title\":\"Kitchen outage\",\"description\":\"No power\",\"teamId\":\"%s\"}".formatted(catering))
+                .andExpect(status().isCreated()));
+        String incidentPath = "/api/v1/incidents/" + incident;
+        get(venueLead, incidentPath).andExpect(status().isNotFound());
+        get(venueLead, incidentPath + "/history").andExpect(status().isNotFound());
+        get(owner, incidentPath).andExpect(status().isOk())
+                .andExpect(jsonPath("$.assigneeId").value(cateringLead.getId().toString()));
+        get(venueLead, path + "/audit").andExpect(status().isForbidden());
+    }
+
+    @Test
     @DisplayName("viewers cannot create plans; strangers get 404 for a plan they cannot read")
     void permissions() throws Exception {
         User organizer = user(Role.ORGANIZER);
@@ -140,7 +207,14 @@ class PlanningIntegrationTest extends FlowTestSupport {
         User organizer = user(Role.ORGANIZER);
         User invitee = user(Role.TEAM_MEMBER);
         User outsider = user(Role.TEAM_MEMBER);
-        UUID plan = plan(organizer, team(invitee));
+        UUID plan = plan(organizer, team());
+        UUID secondTeam = team(invitee);
+        jdbc.update("UPDATE team SET created_by = ? WHERE id = ?", organizer.getId(), secondTeam);
+        mvc.perform(put("/api/v1/plans/" + plan + "/teams/" + secondTeam)
+                .header("Authorization", bearer(organizer))).andExpect(status().isOk());
+        get(organizer, "/api/v1/plans/" + plan + "/event-invitees")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.userId == '%s')]".formatted(invitee.getId())).isNotEmpty());
         String path = "/api/v1/plans/" + plan + "/events";
         post(organizer, path, """
                 {"title":"Private invite","startAt":"2030-06-01T10:00:00Z",
@@ -156,6 +230,8 @@ class PlanningIntegrationTest extends FlowTestSupport {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.meetingLink").value("https://meet.example.test/plan"))
                 .andExpect(jsonPath("$.attendees[0].rsvpStatus").value("PENDING")));
+        get(invitee, "/api/v1/notifications").andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].eventId").value(eventId));
 
         mvc.perform(put(path + "/" + eventId).header("Authorization", bearer(organizer))
                         .contentType("application/json")

@@ -15,26 +15,18 @@ proposed work, not claims about the current implementation.
 - Tasks can be assigned to eligible users. Incidents are automatically assigned
   to eligible responders and can escalate through the configured team chain.
 - Incident reports support a title, description, severity, and optional event.
-- The notification feature currently delivers in-app notifications.
-- There is no persistent reminder workflow, team chat, calendar integration, or
-  dedicated security-vulnerability report workflow.
+- In-app notifications, optional SMTP delivery, and scheduled task deadline reminders are implemented.
+- Team chat, calendar integration, and a dedicated security-vulnerability report workflow remain open.
 
 See [PROGRESS.md](./PROGRESS.md), [REQUIREMENTS.md](./docs/REQUIREMENTS.md),
 and [API_CONTRACTS.md](./API_CONTRACTS.md) for the current source snapshot.
 
 ## Proposed implementation order
 
-### 1. Close the known authorization gap
+### 1. Require explicit plan Editor grants (implemented)
 
-- Change plan edit authorization so team-lead status does not implicitly grant
-  the plan role `EDITOR`, unless that is an intentional, documented policy.
-- Add a regression test proving an organizer who is only a team lead cannot edit
-  a plan without explicit plan ownership or editor membership.
-- Reconcile the backend test status in `docs/TEST_PLAN.md` with the latest
-  verification results in `PROGRESS.md`.
-
-**Done when:** authorization behavior matches the role policy in
-`docs/REQUIREMENTS.md`, and the focused backend tests pass.
+- Team Leads manage their team's work. Plan-wide editing requires an explicit grant.
+- PostgreSQL integration tests cover grants, revocation, and cross-team access.
 
 ### 2. Add meeting details and RSVP (implemented)
 
@@ -48,17 +40,10 @@ and [API_CONTRACTS.md](./API_CONTRACTS.md) for the current source snapshot.
 **Done:** organizers can create and update meeting details and authorized
 participants can view invitations and RSVP.
 
-### 3. Add persistent reminders
+### 3. Extend reminder policies
 
-- Define reminder types, recipients, due times, and whether reminders repeat.
-- Store reminder state and delivery attempts in PostgreSQL.
-- Add a scheduler that delivers due reminders through the existing in-app
-  notification system, with deduplication and bounded retries.
-- Consider email as a later delivery channel rather than reporting email as
-  sent before it is implemented.
-
-**Done when:** reminders survive backend restarts, are delivered to the
-intended recipients, and retries do not create duplicate notifications.
+- Scheduled due-soon and overdue task reminders use the PostgreSQL notification queue.
+- Configurable reminder types and schedules remain open. Verify SMTP with a live relay before relying on mailbox delivery.
 
 ### 4. Formalize role-aware work assignment
 

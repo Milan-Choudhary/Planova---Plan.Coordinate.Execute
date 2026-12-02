@@ -17,6 +17,9 @@ package com.planova.incident;
  * text block assigned to a {@code public static final String} (the verifier relies on that shape).
  */
 public final class IncidentSql {
+    public static final String ACTIVE_RESPONDER = """
+            SELECT EXISTS (SELECT 1 FROM app_user WHERE id = ? AND status = 'ACTIVE' AND role <> 'VIEWER')
+            """;
 
     private IncidentSql() {
     }
@@ -26,7 +29,7 @@ public final class IncidentSql {
     public static final String SELECT_INCIDENT = """
             SELECT id, plan_id, event_id, title, description, severity, status, reporter_id, assignee_id,
                    ack_deadline, current_sequence, created_at, updated_at, acknowledged_at, resolved_at,
-                   closed_at, resolution_note, version
+                   closed_at, resolution_note, version, team_id
             FROM incident WHERE id = ?
             """;
 
@@ -34,7 +37,7 @@ public final class IncidentSql {
     public static final String LOCK_INCIDENT = """
             SELECT id, plan_id, event_id, title, description, severity, status, reporter_id, assignee_id,
                    ack_deadline, current_sequence, created_at, updated_at, acknowledged_at, resolved_at,
-                   closed_at, resolution_note, version
+                   closed_at, resolution_note, version, team_id
             FROM incident WHERE id = ? FOR UPDATE
             """;
 
@@ -43,8 +46,8 @@ public final class IncidentSql {
     /** 0 rows affected = this reporter already sent this Idempotency-Key. */
     public static final String INSERT_INCIDENT = """
             INSERT INTO incident (id, plan_id, event_id, title, description, severity, status,
-                                  reporter_id, idempotency_key, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?)
+                                  reporter_id, idempotency_key, created_at, updated_at, team_id)
+            VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, ?)
             ON CONFLICT (reporter_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
             """;
 
@@ -145,11 +148,21 @@ public final class IncidentSql {
             SELECT team_id FROM plan WHERE id = ?
             """;
 
+    public static final String PLAN_OWNER = """
+            SELECT owner_id FROM plan WHERE id = ?
+            """;
+
     // ------------------------------------------------------------------ workflow execution
 
     public static final String SELECT_ACTIVE_DEFINITION = """
             SELECT id, definition::text AS definition FROM workflow_definition
             WHERE name = 'incident-default' AND status = 'ACTIVE'
+            """;
+
+    public static final String SELECT_RUNNING_DEFINITION = """
+            SELECT d.id, d.definition::text AS definition
+            FROM workflow_execution e JOIN workflow_definition d ON d.id = e.definition_id
+            WHERE e.incident_id = ? AND e.status <> 'COMPLETED'
             """;
 
     /**
@@ -161,7 +174,9 @@ public final class IncidentSql {
             VALUES (?, ?, ?, 'RUNNING', ?, ?)
             ON CONFLICT (incident_id) DO UPDATE
                SET status = 'RUNNING', attempts = 0, last_error = NULL, finished_at = NULL,
-                   definition_id = EXCLUDED.definition_id, updated_at = EXCLUDED.updated_at,
+                   definition_id = CASE WHEN workflow_execution.status = 'COMPLETED'
+                       THEN EXCLUDED.definition_id ELSE workflow_execution.definition_id END,
+                   updated_at = EXCLUDED.updated_at,
                    version = workflow_execution.version + 1
              WHERE workflow_execution.status IN ('COMPLETED', 'FAILED')
             """;
@@ -225,6 +240,22 @@ public final class IncidentSql {
             WHERE id = ? AND status <> 'SENT'
             """;
 
+    public static final String INSERT_EMAIL_NOTIFICATION = """
+            INSERT INTO notification (id, recipient_id, incident_id, type, channel, status, title, body,
+                                      dedupe_key, created_at)
+            SELECT ?, u.id, ?, ?, 'EMAIL', 'PENDING', ?, ?, ?, ?
+            FROM app_user u WHERE u.id = ? AND u.status = 'ACTIVE'
+            ON CONFLICT (recipient_id, channel, dedupe_key) DO NOTHING
+            """;
+
+    public static final String EMAIL_TO_DELIVER = """
+            SELECT n.id, u.email, u.status AS recipient_status, n.title, n.body
+            FROM notification n JOIN app_user u ON u.id = n.recipient_id
+            WHERE n.channel = 'EMAIL' AND n.status <> 'SENT' AND n.attempts < ?
+            ORDER BY n.attempts, n.created_at, n.id LIMIT 1
+            FOR UPDATE OF n SKIP LOCKED
+            """;
+
     public static final String MARK_NOTIFICATION_FAILED = """
             UPDATE notification SET status = 'FAILED', attempts = attempts + 1, last_error = ?
             WHERE id = ? AND status <> 'SENT'
@@ -234,7 +265,7 @@ public final class IncidentSql {
     public static final String NOTIFICATIONS_TO_DELIVER = """
             SELECT id, recipient_id, incident_id, type, title, body, attempts
             FROM notification
-            WHERE status <> 'SENT' AND attempts < ?
+            WHERE channel = 'IN_APP' AND status <> 'SENT' AND attempts < ?
             ORDER BY created_at
             LIMIT ?
             FOR UPDATE SKIP LOCKED

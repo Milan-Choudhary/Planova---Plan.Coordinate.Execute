@@ -11,7 +11,7 @@ planova-ai/
 │   ├── src/main/java/com/planova/            Spring Boot entry point and feature modules
 │   ├── src/main/resources/
 │   │   ├── application.yml                 Spring configuration
-│   │   └── db/migration/                   Flyway migrations V1–V6
+│   │   └── db/migration/                   Flyway migrations V1–V7
 │   └── src/test/java/com/planova/            Unit and PostgreSQL integration tests
 ├── frontend/
 │   ├── package.json                        npm scripts and dependencies

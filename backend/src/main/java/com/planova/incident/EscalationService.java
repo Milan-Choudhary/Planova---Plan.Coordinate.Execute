@@ -1,6 +1,7 @@
 package com.planova.incident;
 
 import com.planova.audit.AuditService;
+import com.planova.common.ApiException;
 import com.planova.notification.NotificationService;
 import java.time.Clock;
 import java.time.Instant;
@@ -94,14 +95,16 @@ public class EscalationService {
             return Outcome.SKIPPED_NOT_DUE;
         }
 
-        WorkflowConfig config = workflowConfig.active().config();
-        Optional<UUID> team = repo.planTeam(incident.planId());
+        WorkflowConfig config = workflowConfig.forIncident(incident.id()).config();
+        Optional<UUID> team = Optional.ofNullable(incident.teamId());
         boolean underLimit = incident.currentSequence() - 1 < config.maxEscalationLevel();
 
         Optional<ResponderSelector.Candidate> next = Optional.empty();
         if (team.isPresent() && (underLimit || force)) {
             int after = repo.chainPosition(team.get(), incident.assigneeId());
-            next = ResponderSelector.pickNext(repo.candidates(team.get()), after, incident.assigneeId());
+            if (after > 0 || !incident.assigneeId().equals(repo.planOwner(incident.planId()))) {
+                next = ResponderSelector.pickNext(repo.candidates(team.get()), after, incident.assigneeId());
+            }
         }
         if (next.isEmpty()) {
             if (!force) {
@@ -111,6 +114,21 @@ public class EscalationService {
         }
         assignments.assign(incident, next.get().userId(), null, "ESCALATION");
         return Outcome.ESCALATED;
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void handoff(IncidentRow incident, UUID ownerId, UUID actorId) {
+        int after = actorId.equals(ownerId) ? Integer.MAX_VALUE : 0;
+        Optional<UUID> next = Optional.ofNullable(incident.teamId()).flatMap(team ->
+                ResponderSelector.pickNext(repo.candidates(team),
+                        Math.max(after, repo.chainPosition(team, actorId)), actorId)
+                        .map(ResponderSelector.Candidate::userId));
+        UUID recipient = next.orElseGet(() -> !ownerId.equals(actorId) && repo.isActiveResponder(ownerId)
+                ? ownerId : null);
+        if (recipient == null) {
+            throw ApiException.conflict("NO_NEXT_RESPONDER", "No eligible responder or plan owner is available");
+        }
+        assignments.assign(incident, recipient, actorId, "ESCALATION");
     }
 
     /** End of the chain: stop automation (execution FAILED, never rescanned) and tell the humans. */

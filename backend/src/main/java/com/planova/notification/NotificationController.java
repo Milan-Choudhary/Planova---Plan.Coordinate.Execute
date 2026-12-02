@@ -47,7 +47,7 @@ public class NotificationController {
         String filter = unreadOnly ? " AND read_at IS NULL" : "";
         List<NotificationResponse> items = jdbc.query(
                 "SELECT id, incident_id, event_id, plan_id, type, title, body, status, created_at, read_at FROM notification "
-                        + "WHERE recipient_id = ?" + filter + " ORDER BY created_at DESC LIMIT ? OFFSET ?",
+                        + "WHERE channel = 'IN_APP' AND recipient_id = ?" + filter + " ORDER BY created_at DESC LIMIT ? OFFSET ?",
                 (rs, i) -> new NotificationResponse(rs.getObject("id", UUID.class),
                         rs.getObject("incident_id", UUID.class), rs.getObject("event_id", UUID.class),
                         rs.getObject("plan_id", UUID.class), rs.getString("type"), rs.getString("title"),
@@ -55,7 +55,7 @@ public class NotificationController {
                         Db.instant(rs, "read_at")),
                 actor.id(), s, p * s);
         Long total = jdbc.queryForObject(
-                "SELECT count(*) FROM notification WHERE recipient_id = ?" + filter, Long.class, actor.id());
+                "SELECT count(*) FROM notification WHERE channel = 'IN_APP' AND recipient_id = ?" + filter, Long.class, actor.id());
         long t = total == null ? 0 : total;
         return new PageResponse<>(items, p, s, t, (int) ((t + s - 1) / s));
     }
@@ -63,7 +63,7 @@ public class NotificationController {
     @GetMapping("/unread-count")
     public Map<String, Long> unreadCount(Authentication auth) {
         Long n = jdbc.queryForObject(
-                "SELECT count(*) FROM notification WHERE recipient_id = ? AND read_at IS NULL",
+                "SELECT count(*) FROM notification WHERE channel = 'IN_APP' AND recipient_id = ? AND read_at IS NULL",
                 Long.class, Actor.of(auth).id());
         return Map.of("count", n == null ? 0 : n);
     }
@@ -72,7 +72,7 @@ public class NotificationController {
     public ResponseEntity<Void> markRead(Authentication auth, @PathVariable UUID id) {
         // COALESCE keeps the first read time, so repeating the call is harmless (idempotent).
         int n = jdbc.update("UPDATE notification SET read_at = COALESCE(read_at, ?) "
-                + "WHERE id = ? AND recipient_id = ?", Db.ts(clock.instant()), id, Actor.of(auth).id());
+                + "WHERE id = ? AND channel = 'IN_APP' AND recipient_id = ?", Db.ts(clock.instant()), id, Actor.of(auth).id());
         if (n == 0) {
             throw ApiException.notFound("NOTIFICATION_NOT_FOUND", "Notification not found");
         }
@@ -81,7 +81,7 @@ public class NotificationController {
 
     @PostMapping("/read-all")
     public Map<String, Integer> markAllRead(Authentication auth) {
-        int n = jdbc.update("UPDATE notification SET read_at = ? WHERE recipient_id = ? AND read_at IS NULL",
+        int n = jdbc.update("UPDATE notification SET read_at = ? WHERE channel = 'IN_APP' AND recipient_id = ? AND read_at IS NULL",
                 Db.ts(clock.instant()), Actor.of(auth).id());
         return Map.of("updated", n);
     }

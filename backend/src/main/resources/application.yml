@@ -2,6 +2,18 @@
 # resolved from the environment or from the root .env file (see spring.config.import below).
 
 spring:
+  mail:
+    host: ${SMTP_HOST:localhost}
+    port: ${SMTP_PORT:1025}
+    username: ${SMTP_USERNAME:}
+    password: ${SMTP_PASSWORD:}
+    properties:
+      mail.smtp.auth: ${SMTP_AUTH:false}
+      mail.smtp.starttls.enable: ${SMTP_STARTTLS:false}
+      mail.smtp.starttls.required: ${SMTP_STARTTLS:false}
+      mail.smtp.connectiontimeout: 3000
+      mail.smtp.timeout: 3000
+      mail.smtp.writetimeout: 3000
   application:
     name: planova-ai
   config:
@@ -42,6 +54,9 @@ server:
     include-stacktrace: never
 
 management:
+  health:
+    mail:
+      enabled: false
   endpoints:
     web:
       exposure:
@@ -70,6 +85,8 @@ planova:
     recovery-interval-ms: 30000
     notification-interval-ms: 20000
   notifications:
+    email-enabled: ${EMAIL_ENABLED:false}
+    email-from: ${MAIL_FROM:}
     max-attempts: 3
   seed:
     # Only used by the `dev` profile demo-user seeder. Blank = seeding skipped.

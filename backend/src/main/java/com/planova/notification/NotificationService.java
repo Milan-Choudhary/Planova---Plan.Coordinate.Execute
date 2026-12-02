@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -28,11 +29,14 @@ public class NotificationService {
     private final JdbcTemplate jdbc;
     private final Clock clock;
     private final NotificationDispatcher dispatcher;
+    private final boolean emailEnabled;
 
-    public NotificationService(JdbcTemplate jdbc, Clock clock, NotificationDispatcher dispatcher) {
+    public NotificationService(JdbcTemplate jdbc, Clock clock, NotificationDispatcher dispatcher,
+                               @Value("${planova.notifications.email-enabled:false}") boolean emailEnabled) {
         this.jdbc = jdbc;
         this.clock = clock;
         this.dispatcher = dispatcher;
+        this.emailEnabled = emailEnabled;
     }
 
     /**
@@ -45,7 +49,7 @@ public class NotificationService {
                            String dedupeKey) {
         int inserted = jdbc.update(IncidentSql.INSERT_NOTIFICATION, UUID.randomUUID(), recipientId, incidentId,
                 type, title, body, dedupeKey, Db.ts(clock.instant()));
-        return afterInsert(inserted, dedupeKey);
+        return afterInsert(inserted, recipientId, incidentId, type, title, body, dedupeKey);
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
@@ -53,13 +57,18 @@ public class NotificationService {
                                    String body, String dedupeKey) {
         int inserted = jdbc.update(IncidentSql.INSERT_EVENT_NOTIFICATION, UUID.randomUUID(), recipientId, eventId,
                 planId, type, title, body, dedupeKey, Db.ts(clock.instant()));
-        return afterInsert(inserted, dedupeKey);
+        return afterInsert(inserted, recipientId, null, type, title, body, dedupeKey);
     }
 
-    private boolean afterInsert(int inserted, String dedupeKey) {
+    private boolean afterInsert(int inserted, UUID recipientId, UUID incidentId, String type,
+                                String title, String body, String dedupeKey) {
         if (inserted == 0) {
             log.debug("Duplicate notification suppressed: {}", dedupeKey);
             return false;
+        }
+        if (emailEnabled) {
+            jdbc.update(IncidentSql.INSERT_EMAIL_NOTIFICATION, UUID.randomUUID(), incidentId, type, title, body,
+                    dedupeKey, Db.ts(clock.instant()), recipientId);
         }
         // Deliver only once the surrounding transaction has really committed.
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {

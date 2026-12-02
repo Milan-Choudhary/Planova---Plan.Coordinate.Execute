@@ -77,8 +77,23 @@ public class PlanController {
     }
 
     @GetMapping("/{id}/workers")
-    public List<PlanMemberResponse> workers(Authentication auth, @PathVariable UUID id) {
-        return service.workers(Actor.of(auth), id);
+    public List<PlanMemberResponse> workers(Authentication auth, @PathVariable UUID id, @RequestParam(required = false) UUID teamId) {
+        return service.workers(Actor.of(auth), id, teamId);
+    }
+
+    @GetMapping("/{id}/teams")
+    public List<PlanService.PlanTeam> teams(Authentication auth, @PathVariable UUID id) {
+        return service.teams(Actor.of(auth), id);
+    }
+
+    @GetMapping("/{id}/editor-candidates")
+    public List<PlanMemberResponse> editorCandidates(Authentication auth, @PathVariable UUID id) {
+        return service.editorCandidates(Actor.of(auth), id);
+    }
+
+    @PutMapping("/{id}/teams/{teamId}")
+    public List<PlanService.PlanTeam> attachTeam(Authentication auth, @PathVariable UUID id, @PathVariable UUID teamId) {
+        return service.attachTeam(Actor.of(auth), id, teamId);
     }
 
     @PutMapping("/{id}/members")

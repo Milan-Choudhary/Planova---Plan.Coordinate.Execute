@@ -13,7 +13,16 @@ import java.util.Map;
  * @param ackTimeoutMinutes how long a responder has to acknowledge, per severity
  * @param maxEscalationLevel max automatic escalations after the first assignment
  */
-public record WorkflowConfig(Map<Severity, Integer> ackTimeoutMinutes, int maxEscalationLevel) {
+public record WorkflowConfig(Map<Severity, Integer> ackTimeoutMinutes, int maxEscalationLevel,
+                             Boolean notifyReporter) {
+
+    public WorkflowConfig {
+        notifyReporter = notifyReporter == null ? Boolean.TRUE : notifyReporter;
+    }
+
+    public WorkflowConfig(Map<Severity, Integer> ackTimeoutMinutes, int maxEscalationLevel) {
+        this(ackTimeoutMinutes, maxEscalationLevel, true);
+    }
 
     public List<String> validate() {
         List<String> errors = new ArrayList<>();

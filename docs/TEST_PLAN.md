@@ -3,11 +3,11 @@
 | Layer | What | Count | Status |
 |---|---|---|---|
 | Schema baseline | `scripts/verify-migrations.sh` – V1–V5 + 28 assertions on real PG16 | 28 | **Previously run, passing** |
-| Schema with meeting changes | `scripts/verify-migrations.sh` – V1–V6 + 36 assertions | 36 | **Not run on this machine** |
+| Merged schema | `scripts/verify-migrations.sh` – V1–V7 + 36 assertions | 36 | **Run, passing** |
 | SQL / concurrency | `scripts/verify-incident-sql.sh` – every `IncidentSql` statement, 6 race scenarios, concurrent connections | 76 | **Run, passing** |
 | Domain (pure Java) | `IncidentDomainTest`, `PolicyAndTaskStatusTest` | 25 | **Run (minimal JUnit shim), passing** |
-| Frontend | vitest + Testing Library | 37 | **Run, passing** |
-| Backend integration | `AuthIntegrationTest`, `SecurityDefaultsIntegrationTest`, `SecurityPropertiesTest`, `PlanningIntegrationTest`, `IncidentWorkflowIntegrationTest` (Testcontainers, MockMvc, movable `Clock`) | 50 | **Compiled; not run** (Docker unavailable) |
+| Frontend | Vitest and Testing Library | 39 | **Run, passing** |
+| Backend suite | Maven unit tests and PostgreSQL integration tests | 83 | **Run, passing** |
 | End-to-end through browser | – | 0 | Not run; manual script below |
 
 Run on a real machine: `cd backend && mvn verify` (Docker running).

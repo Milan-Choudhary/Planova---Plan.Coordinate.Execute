@@ -25,7 +25,14 @@ public class WorkflowConfigProvider {
     }
 
     public ActiveWorkflow active() {
-        IncidentRepository.Definition def = repo.activeDefinition();
+        return parse(repo.activeDefinition());
+    }
+
+    public ActiveWorkflow forIncident(UUID incidentId) {
+        return parse(repo.runningDefinition(incidentId).orElseGet(repo::activeDefinition));
+    }
+
+    private ActiveWorkflow parse(IncidentRepository.Definition def) {
         try {
             WorkflowConfig config = mapper.readValue(def.json(), WorkflowConfig.class);
             List<String> errors = config.validate();

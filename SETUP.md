@@ -34,6 +34,20 @@ For a host-side Maven run, pass `-Dspring-boot.run.profiles=dev` explicitly (quo
 The dev startup also provisions the system-managed platform admin `ajnr@planovaplaform` using `SEED_PASSWORD`. Use the address exactly as written. Startup skips an existing active platform admin.
 
 For a new event, sign up as **Organizer**, create a team, and add members by their registered email. Select that team when creating the event plan. Put responders first, team leads next, and the event lead last if they should receive escalations. A signed-up member gains access to the plan when added to its responder team.
+
+## Multiple teams and workflow settings
+
+Create each responder team from **Teams**. Create a plan with a default team, then use the plan's **Teams** tab to attach the rest. Choose the owning team when creating a task or reporting an incident. An Organizer listed as **Team lead** manages work for that team, while an explicitly granted Plan Editor can manage work across the plan.
+
+An assignee can enter a reason and choose **Escalate** after acknowledgement or after starting work. The next responder receives a fresh acknowledgement deadline. If the chain has no eligible next responder, Planova tries the active Plan Owner.
+
+Platform admins can use **Workflow** in the sidebar to publish acknowledgement timeouts, automatic escalation limits, and reporter update settings. Existing runs keep their pinned version.
+
+## Deadline reminders and email
+
+Set a deadline when creating an assigned task. With scheduling enabled, open tasks get a reminder within 24 hours of the deadline and a separate reminder after it passes. Each recipient receives one of each per deadline.
+
+In-app delivery is available by default. To enable SMTP, set `EMAIL_ENABLED=true`, `MAIL_FROM`, and the appropriate `SMTP_*` values in your local `.env`, then restart the backend. Use a local SMTP sink for demo accounts. For Compose, `SMTP_HOST` must be reachable from the backend container. Mail is queued separately from the inbox, so a failed send can retry independently.
 The dev profile also creates the team *Operations Response* (escalation chain: member → member2 → organizer) and the plan *Demo Summer Fest*, so the incident flow works immediately.
 Background jobs (escalation every 15 s, recovery 30 s, notification retry 20 s) are controlled by `SCHEDULER_ENABLED` (default true).
 
@@ -56,7 +70,9 @@ Needs only the PostgreSQL 16 server binaries (`/usr/lib/postgresql/16/bin`):
 ```bash
 scripts/verify-migrations.sh
 ```
-Creates a throw-away cluster, applies V1–V6, runs 36 constraint assertions, deletes it.
+Creates a throw-away cluster, applies all migrations through V7, runs the schema assertions, and deletes the cluster.
+
+The merged migration order keeps `V6__plan_teams.sql` and applies event meetings as V7. If your database already applied the meetings migration as V6 from the earlier branch, use a fresh database for the merged branch or arrange a data-preserving migration with the team before startup.
 `scripts/verify-incident-sql.sh` does the same for the incident SQL (76 checks incl. concurrent races; needs `python3` + `psycopg`).
 
 ## Status
