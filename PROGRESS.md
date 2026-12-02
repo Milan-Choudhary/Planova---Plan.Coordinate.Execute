@@ -1,5 +1,15 @@
 # PROGRESS
 
+## Event meeting update on 2026-11-28
+
+- Added Flyway V6 for meeting links, attendee invitations, RSVP state, and
+  notification links. Invitees must already have active plan read access;
+  invitations do not grant access. Calendar sync and email remain deferred.
+- Frontend production build and all 37 frontend tests passed.
+- Backend production and test sources compiled using the locally available
+  JDK 25. The focused PostgreSQL integration test could not run because
+  Testcontainers could not find a Docker environment.
+
 ## Workspace check on 2026-11-22
 
 - This source snapshot has Flyway V1–V5, in-app notifications, read-only workflow administration, and keyword-only incident severity. The email and reminder, workflow editor, and AI implementations described in the handover are absent. D-023–D-025 record the planned designs.

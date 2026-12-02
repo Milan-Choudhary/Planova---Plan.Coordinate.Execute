@@ -114,4 +114,16 @@ public class AccessService {
                 """, Integer.class, userId, plan.planId(), plan.teamId());
         return n != null && n > 0;
     }
+
+    /** Event invitees must be active users who already have plan read access. */
+    public boolean isActivePlanReader(UUID userId, PlanAccess plan) {
+        Integer n = jdbc.queryForObject("""
+                SELECT count(*) FROM app_user u
+                WHERE u.id = ? AND u.status = 'ACTIVE'
+                  AND (u.role = 'ADMIN'
+                    OR EXISTS (SELECT 1 FROM plan_member pm WHERE pm.plan_id = ? AND pm.user_id = u.id)
+                    OR EXISTS (SELECT 1 FROM team_membership tm WHERE tm.team_id = ? AND tm.user_id = u.id))
+                """, Integer.class, userId, plan.planId(), plan.teamId());
+        return n != null && n > 0;
+    }
 }

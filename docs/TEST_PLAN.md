@@ -2,11 +2,12 @@
 
 | Layer | What | Count | Status |
 |---|---|---|---|
-| Schema | `scripts/verify-migrations.sh` – V1–V5 + 28 assertions on real PG16 | 28 | **Run, passing** |
+| Schema baseline | `scripts/verify-migrations.sh` – V1–V5 + 28 assertions on real PG16 | 28 | **Previously run, passing** |
+| Schema with meeting changes | `scripts/verify-migrations.sh` – V1–V6 + 36 assertions | 36 | **Not run on this machine** |
 | SQL / concurrency | `scripts/verify-incident-sql.sh` – every `IncidentSql` statement, 6 race scenarios, concurrent connections | 76 | **Run, passing** |
 | Domain (pure Java) | `IncidentDomainTest`, `PolicyAndTaskStatusTest` | 25 | **Run (minimal JUnit shim), passing** |
-| Frontend | vitest + Testing Library | 35 | **Run, passing** |
-| Backend integration | `AuthIntegrationTest`, `SecurityDefaultsIntegrationTest`, `SecurityPropertiesTest`, `PlanningIntegrationTest`, `IncidentWorkflowIntegrationTest` (Testcontainers, MockMvc, movable `Clock`) | 49 | **Written, NOT RUN** (no Maven Central / Docker in the authoring sandbox) |
+| Frontend | vitest + Testing Library | 37 | **Run, passing** |
+| Backend integration | `AuthIntegrationTest`, `SecurityDefaultsIntegrationTest`, `SecurityPropertiesTest`, `PlanningIntegrationTest`, `IncidentWorkflowIntegrationTest` (Testcontainers, MockMvc, movable `Clock`) | 50 | **Compiled; not run** (Docker unavailable) |
 | End-to-end through browser | – | 0 | Not run; manual script below |
 
 Run on a real machine: `cd backend && mvn verify` (Docker running).

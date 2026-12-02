@@ -1,7 +1,7 @@
 # API CONTRACTS (Phases 2–6)
 
 Base path `/api/v1`. JSON. Auth: `Authorization: Bearer <token>` unless noted.
-This contract describes the V1–V5 source snapshot. Email preferences, workflow updates and severity suggestions have no endpoints in this snapshot. See D-023–D-025 for the planned designs.
+This contract describes the V1–V6 source snapshot. Email preferences, workflow updates and severity suggestions have no endpoints in this snapshot. See D-023–D-025 for the planned designs.
 Backend DTOs: `identity/IdentityDtos.java`, `planning/PlanningDtos.java`, `incident/IncidentDtos.java` · Frontend types: `frontend/src/api/types.ts`. Change both together.
 
 ## Error shape (every failure)
@@ -14,11 +14,11 @@ Clients switch on `code`. The `X-Correlation-Id` response header equals `correla
 
 | HTTP | code | meaning |
 |---|---|---|
-| 400 | VALIDATION_FAILED / MALFORMED_REQUEST / INVALID_PARAMETER / EMPTY_UPDATE / PASSWORD_TOO_LONG | bad input |
+| 400 | VALIDATION_FAILED / MALFORMED_REQUEST / INVALID_PARAMETER / EMPTY_UPDATE / PASSWORD_TOO_LONG / INVALID_MEETING_LINK / INVALID_RSVP / INVITEE_NOT_AVAILABLE | bad input |
 | 401 | AUTHENTICATION_REQUIRED | missing/invalid/expired token, or user disabled |
 | 401 | INVALID_CREDENTIALS | login failed (same message for every cause) |
 | 403 | FORBIDDEN | authenticated but role not allowed |
-| 404 | NOT_FOUND / USER_NOT_FOUND / PLAN_NOT_FOUND / INCIDENT_NOT_FOUND / TASK_NOT_FOUND / EVENT_NOT_FOUND / TEAM_NOT_FOUND | unreadable resources are 404, not 403 |
+| 404 | NOT_FOUND / USER_NOT_FOUND / PLAN_NOT_FOUND / INCIDENT_NOT_FOUND / TASK_NOT_FOUND / EVENT_NOT_FOUND / EVENT_INVITATION_NOT_FOUND / TEAM_NOT_FOUND | unreadable resources are 404, not 403 |
 | 409 | EMAIL_TAKEN / CANNOT_MODIFY_SELF / LAST_ADMIN / STALE_VERSION / CONFLICT / INVALID_TRANSITION / NOT_CURRENT_ASSIGNEE / NO_NEXT_RESPONDER / ALREADY_ASSIGNED / PLAN_ARCHIVED / OPEN_INCIDENTS / EVENT_IN_USE / ORDER_TAKEN / TEAM_NAME_TAKEN / OWNER_FIXED | state conflict |
 | 500 | INTERNAL_ERROR | quote correlationId |
 
@@ -56,6 +56,10 @@ Other: `GET /actuator/health` (public), Swagger UI `/swagger-ui.html`.
 | `POST /plans/{id}/status` | owner/admin | `{status: DRAFT|ACTIVE|ARCHIVED}`; archive blocked while incidents unresolved |
 | `GET /plans/{id}/members`, `PUT …/members`, `DELETE …/members/{userId}` | readers / owner | `PUT {userId, planRole: EDITOR|VIEWER}` |
 | `GET/POST /plans/{id}/events`, `PUT/DELETE /plans/{id}/events/{eventId}` | readers / editors | `endAt` must be after `startAt`; delete refused while referenced |
+| `GET /plans/{id}/event-invitees` | editors | Active users who already can read the plan |
+| `POST /plans/{id}/events/{eventId}/rsvp` | invited reader | `{status: ACCEPTED|DECLINED}`; only the invitee can respond |
+
+Event create/update accepts the existing `{title, description?, startAt, endAt, location?, category?}` fields plus optional `meetingLink?` (absolute HTTP(S) URL) and `attendeeIds?` (up to 100 active plan readers). Existing requests remain valid. On update, omitting `attendeeIds` preserves the attendee list; supplying it synchronizes invitations. Omitting `meetingLink` preserves the existing link; send `clearMeetingLink: true` to remove it. Events return `meetingLink?` and `attendees[]` with `rsvpStatus: PENDING|ACCEPTED|DECLINED` and `respondedAt?`. New invitations and RSVP changes generate in-app notifications; no email or external calendar sync is performed.
 
 ## Tasks
 | Method & path | Who | Notes |

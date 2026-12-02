@@ -5,6 +5,8 @@ import com.planova.common.PageResponse;
 import com.planova.planning.PlanningDtos.CreatePlanRequest;
 import com.planova.planning.PlanningDtos.EventRequest;
 import com.planova.planning.PlanningDtos.EventResponse;
+import com.planova.planning.PlanningDtos.EventInviteeResponse;
+import com.planova.planning.PlanningDtos.EventRsvpRequest;
 import com.planova.planning.PlanningDtos.PlanMemberRequest;
 import com.planova.planning.PlanningDtos.PlanMemberResponse;
 import com.planova.planning.PlanningDtos.PlanResponse;
@@ -97,6 +99,11 @@ public class PlanController {
         return service.events(Actor.of(auth), id);
     }
 
+    @GetMapping("/{id}/event-invitees")
+    public List<EventInviteeResponse> eventInvitees(Authentication auth, @PathVariable UUID id) {
+        return service.eventInvitees(Actor.of(auth), id);
+    }
+
     @PostMapping("/{id}/events")
     public ResponseEntity<EventResponse> createEvent(Authentication auth, @PathVariable UUID id,
                                                      @Valid @RequestBody EventRequest request) {
@@ -108,6 +115,12 @@ public class PlanController {
     public EventResponse updateEvent(Authentication auth, @PathVariable UUID id, @PathVariable UUID eventId,
                                      @Valid @RequestBody EventRequest request) {
         return service.updateEvent(Actor.of(auth), id, eventId, request);
+    }
+
+    @PostMapping("/{id}/events/{eventId}/rsvp")
+    public EventResponse rsvp(Authentication auth, @PathVariable UUID id, @PathVariable UUID eventId,
+                              @Valid @RequestBody EventRsvpRequest request) {
+        return service.rsvp(Actor.of(auth), id, eventId, request);
     }
 
     @DeleteMapping("/{id}/events/{eventId}")

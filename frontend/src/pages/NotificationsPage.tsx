@@ -36,7 +36,11 @@ export function NotificationsPage() {
           <ul>
             {page.items.map((n) => (
               <li key={n.id} className={n.readAt ? undefined : 'unread'}>
-                {n.incidentId ? <Link to={`/incidents/${n.incidentId}`}>{n.title}</Link> : n.title}
+                {n.incidentId
+                  ? <Link to={`/incidents/${n.incidentId}`}>{n.title}</Link>
+                  : n.planId
+                    ? <Link to={`/plans/${n.planId}`}>{n.title}</Link>
+                    : n.title}
                 {' '}<span className="muted">{fmt(n.createdAt)}</span>
                 {n.body && <div className="muted">{n.body}</div>}
                 {!n.readAt && <button type="button" className="btn btn-secondary" onClick={() => void markOne(n.id)}>Mark read</button>}
