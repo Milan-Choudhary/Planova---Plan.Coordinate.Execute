@@ -30,7 +30,22 @@ pipeline {
                     steps {
                         dir('backend') {
                             script {
-                                runCommand 'mvn -B -ntp verify'
+                                def testcontainersEnv = []
+                                def dockerHost = env.DOCKER_HOST
+                                def usesLocalDocker = !dockerHost || dockerHost == 'unix:///var/run/docker.sock'
+
+                                if (isUnix() && usesLocalDocker && !env.TESTCONTAINERS_HOST_OVERRIDE &&
+                                    sh(
+                                        label: 'Detect Docker Desktop host',
+                                        script: 'test -f /.dockerenv && test -S /var/run/docker.sock && getent hosts host.docker.internal >/dev/null 2>&1',
+                                        returnStatus: true
+                                    ) == 0) {
+                                    testcontainersEnv = ['TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal']
+                                }
+
+                                withEnv(testcontainersEnv) {
+                                    runCommand 'mvn -B -ntp verify'
+                                }
                             }
                         }
                     }
