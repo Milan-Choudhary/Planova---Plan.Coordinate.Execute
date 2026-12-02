@@ -27,10 +27,6 @@ pipeline {
                     tools {
                         maven 'maven'
                     }
-                    environment {
-                        DOCKER_HOST = 'tcp://localhost:2375'
-                        TESTCONTAINERS_HOST_OVERRIDE = 'docker'
-                    }
                     steps {
                         dir('backend') {
                             script {
