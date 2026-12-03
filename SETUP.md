@@ -28,6 +28,13 @@ cd backend
 mvn verify                 # compiles + runs tests (needs Docker running)
 mvn spring-boot:run -Dspring-boot.run.profiles=dev # HTTP 8080; Swagger UI at /swagger-ui.html
 ```
+
+On Windows, run this command from the `backend` folder in PowerShell:
+
+```powershell
+mvn spring-boot:run "-Dspring-boot.run.profiles=dev"
+```
+
 For a host-side Maven run, pass `-Dspring-boot.run.profiles=dev` explicitly (quote the whole argument in PowerShell). Compose passes `SPRING_PROFILES_ACTIVE` to the backend container. The dev profile creates these five users, all with `SEED_PASSWORD`:
 `admin@planova.local`, `organizer@planova.local`, `member@planova.local`, `member2@planova.local`, `viewer@planova.local`.
 
