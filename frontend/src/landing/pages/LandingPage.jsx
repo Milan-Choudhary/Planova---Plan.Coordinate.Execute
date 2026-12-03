@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../auth/AuthContext';
-import { X } from 'lucide-react';
+import { Moon, Sun, X } from 'lucide-react';
 import Navbar from '../components/Navbar';
 import Hero from '../components/Hero';
 import ProblemSection from '../components/ProblemSection';
@@ -31,6 +31,14 @@ export default function LandingPage() {
   const navigate = useNavigate();
   const [previewTab, setPreviewTab] = useState('dashboard');
   const [modal, setModal] = useState(null);
+  const [theme, setTheme] = useState(() => localStorage.getItem('planova-theme') === 'dark' ? 'dark' : 'light');
+
+  const toggleTheme = () => setTheme((current) => {
+    const next = current === 'light' ? 'dark' : 'light';
+    localStorage.setItem('planova-theme', next);
+    document.documentElement.dataset.theme = next;
+    return next;
+  });
 
   const openAuth = (mode) => {
     navigate(mode === 'signup' ? '/signup' : '/login');
@@ -43,8 +51,8 @@ export default function LandingPage() {
   if (status === 'authenticated') return <Navigate to="/dashboard" replace />;
 
   return (
-    <div className="landing-page min-h-screen bg-planova-bg text-planova-navy">
-      <Navbar onOpenAuth={openAuth} />
+    <div className="landing-page min-h-screen bg-planova-bg text-planova-navy" data-theme={theme}>
+      <Navbar onOpenAuth={openAuth} theme={theme} onToggleTheme={toggleTheme} />
       <main>
         <Hero onOpenAuth={openAuth} />
         <ProblemSection />
@@ -63,7 +71,7 @@ export default function LandingPage() {
           className="fixed inset-0 z-50 bg-planova-navy/40 backdrop-blur-sm flex items-center justify-center p-4"
           onClick={(e) => e.target === e.currentTarget && setModal(null)}
         >
-          <div className="bg-white rounded-2xl border border-planova-border shadow-dashboard max-w-md w-full p-6 relative">
+          <div className="landing-modal bg-white rounded-2xl border border-planova-border shadow-dashboard max-w-md w-full p-6 relative">
             <button
               type="button"
               aria-label="Close modal"

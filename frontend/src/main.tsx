@@ -5,6 +5,9 @@ import { App } from './App';
 import { AuthProvider } from './auth/AuthContext';
 import './styles.css';
 
+const savedTheme = localStorage.getItem('planova-theme');
+document.documentElement.dataset.theme = savedTheme === 'dark' ? 'dark' : 'light';
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter>

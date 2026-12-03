@@ -1,6 +1,6 @@
 import { NavLink, Outlet } from 'react-router-dom';
 import { Bell, ClipboardList, LayoutDashboard, ListTodo, LogOut, Moon, ShieldCheck, Sun, Users, Waypoints } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAuth } from '../auth/AuthContext';
 
 export function Layout() {
@@ -9,6 +9,9 @@ export function Layout() {
     const saved = localStorage.getItem('planova-theme');
     return saved === 'dark' ? 'dark' : 'light';
   });
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
   const toggleTheme = () => setTheme((current) => {
     const next = current === 'light' ? 'dark' : 'light';
     localStorage.setItem('planova-theme', next);

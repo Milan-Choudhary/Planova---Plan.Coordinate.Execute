@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { Menu, X } from 'lucide-react';
+import { Menu, Moon, Sun, X } from 'lucide-react';
 
-export default function Navbar({ onOpenAuth }) {
+export default function Navbar({ onOpenAuth, theme, onToggleTheme }) {
   const [scrolled, setScrolled] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -43,6 +43,10 @@ export default function Navbar({ onOpenAuth }) {
           </nav>
 
           <div className="hidden md:flex items-center gap-3">
+            <button type="button" onClick={onToggleTheme} className="landing-theme-toggle" aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`} title={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`}>
+              {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
+              <span>{theme === 'light' ? 'Dark mode' : 'Light mode'}</span>
+            </button>
             <button
               type="button"
               onClick={() => onOpenAuth('login')}
@@ -59,6 +63,10 @@ export default function Navbar({ onOpenAuth }) {
             </button>
           </div>
 
+          <div className="flex items-center gap-2 md:hidden">
+          <button type="button" onClick={onToggleTheme} className="landing-theme-icon" aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`} title={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`}>
+            {theme === 'light' ? <Moon className="w-5 h-5" /> : <Sun className="w-5 h-5" />}
+          </button>
           <button
             type="button"
             aria-label="Toggle navigation menu"
@@ -68,6 +76,7 @@ export default function Navbar({ onOpenAuth }) {
           >
             {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
+          </div>
         </div>
       </div>
 

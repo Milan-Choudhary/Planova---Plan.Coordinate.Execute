@@ -298,6 +298,55 @@ a.stat:hover { border-color: var(--primary); }
   .review-grid { grid-template-columns: minmax(0, 1fr); }
   .dashboard-panels { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Shared dark surfaces for public and authentication routes. */
+html[data-theme='dark'] { color-scheme: dark; background:#111923; }
+html[data-theme='dark'] body { background:#111923; color:#e6edf5; }
+html[data-theme='dark'] .auth-screen { background:radial-gradient(ellipse at 20% 12%, #25234a, transparent 52%), #111923; }
+html[data-theme='dark'] .auth-screen .card { background:#192432; border-color:#2b3949; color:#e6edf5; box-shadow:0 16px 48px #0005; }
+html[data-theme='dark'] .auth-brand { color:#a7bdff; }
+html[data-theme='dark'] .auth-screen input,
+html[data-theme='dark'] .auth-screen select { color:#e6edf5; background:#111923; border-color:#3a4a5d; }
+html[data-theme='dark'] .auth-screen a { color:#a7bdff; }
+html[data-theme='dark'] .btn-secondary { color:#e6edf5; background:#253345; }
+html[data-theme='dark'] .btn-secondary:hover:not(:disabled) { background:#304158; }
+
+/* Landing page uses fixed Tailwind color utilities; remap its surfaces and type by theme. */
+.landing-page[data-theme='dark'] { background-color:#101722 !important; color:#e5edf8 !important; }
+.landing-page[data-theme='dark'] .bg-white { background-color:#192432 !important; }
+.landing-page[data-theme='dark'] .bg-planova-bg { background-color:#101722 !important; }
+.landing-page[data-theme='dark'] .bg-planova-lavender,
+.landing-page[data-theme='dark'] .bg-planova-lavenderSoft { background-color:#252746 !important; }
+.landing-page[data-theme='dark'] .text-planova-navy { color:#e5edf8 !important; }
+.landing-page[data-theme='dark'] .text-planova-muted { color:#a7b5c7 !important; }
+.landing-page[data-theme='dark'] .text-planova-indigo { color:#a8b9ff !important; }
+.landing-page[data-theme='dark'] .border-planova-border { border-color:#2c3a4b !important; }
+.landing-page[data-theme='dark'] .border-white { border-color:#253345 !important; }
+.landing-page[data-theme='dark'] .landing-theme-toggle,
+.landing-page[data-theme='dark'] .landing-theme-icon { color:#dce6f5; background:#1b2939; border-color:#35465a; }
+.landing-page[data-theme='dark'] .landing-theme-toggle:hover,
+.landing-page[data-theme='dark'] .landing-theme-icon:hover { background:#26374c; }
+.landing-page[data-theme='dark'] .shadow-card,
+.landing-page[data-theme='dark'] .shadow-dashboard,
+.landing-page[data-theme='dark'] .shadow-float { box-shadow:0 16px 44px #0004, 0 0 0 1px #ffffff08; }
+.landing-page[data-theme='dark'] input,
+.landing-page[data-theme='dark'] select,
+.landing-page[data-theme='dark'] textarea { color:#e5edf8; background:#111923; border-color:#35465a; }
+.landing-page[data-theme='dark'] .bg-gray-100 { background-color:#253345 !important; }
+.landing-page[data-theme='dark'] .hover\:bg-gray-50:hover { background-color:#253345 !important; }
+.landing-page[data-theme='dark'] .landing-modal { color:#e5edf8; background:#192432; border-color:#35465a; }
+.landing-page[data-theme='dark'] #ai-planning { background-image:linear-gradient(135deg,#1b2338,#222643 55%,#101722); }
+.landing-page[data-theme='dark'] #product-preview [class*='bg-\[#FAFBFD\]'] { background-color:#151f2d !important; }
+.landing-page[data-theme='dark'] .grid-bg { background-image:radial-gradient(rgba(151,166,255,.13) 1px, transparent 1px); }
+
+.landing-theme-toggle, .landing-theme-icon {
+  display:inline-flex; align-items:center; justify-content:center; gap:.45rem; padding:.55rem .7rem;
+  border:1px solid #e4e7f0; border-radius:.7rem; background:#fff; color:#525b72; font:inherit;
+  font-size:.78rem; font-weight:650; cursor:pointer; transition:background .15s ease,color .15s ease;
+}
+.landing-theme-toggle:hover, .landing-theme-icon:hover { background:#f3f1ff; color:#151b2b; }
+.landing-theme-icon { display:none; padding:.55rem; }
+@media (max-width:767px) { .landing-theme-icon { display:inline-flex; } }
 @media (max-width: 740px) {
   .app-shell { grid-template-columns: minmax(0, 1fr); }
   .sidebar { padding: 0.75rem; }
